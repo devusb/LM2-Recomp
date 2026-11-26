@@ -109,7 +109,10 @@ static int passes_in_sub;  // render passes in the submission being recorded (LA
 // before their GPU time is known: in this mode an end counter reports the latest completed frame's GPU span
 // (cq_resolve keeps it host side and no longer writes the game's memory late - the game may have reused the slot).
 // LARECOMP_GPU_OVERLAP=0: off (the wait on the fence's own submission, as before); =1: on.
-#define VK_OVERLAP_DEFAULT 1  // on where the write watch can run (overlap_on: off by itself without page write tracking)
+// Off by default for LM2 HD: its text (dialogue, menus, the mission card) is drawn from vertex data it writes into the
+// same heap memory every frame, not double-buffered, so with the wait taken a frame late it rewrote a frame's text
+// while the GPU was still drawing it and the text flickered.
+#define VK_OVERLAP_DEFAULT 0  // (=1: on where the write watch can run; overlap_on: off by itself without page tracking)
 static uint64_t deferred_seq;   // (seq_lock) the fence the game was told is done but whose submission wasn't waited for
 static uint64_t stat_deferred;  // SyncWaits returned without waiting (stats)
 static uint64_t stat_snap_bytes, stat_snap_copies;  // storage copies made (snap_storage; stats, per period)
@@ -143,7 +146,7 @@ static bool overlap_on(void) {
         const char *e = getenv("LARECOMP_GPU_OVERLAP"), *w = getenv("LARECOMP_OVERLAP_WATCH");
         uint32_t g;
         if (gmir_on()) {  // (no watch needed: see above)
-            on = !e || atoi(e) != 0;
+            on = e ? atoi(e) != 0 : VK_OVERLAP_DEFAULT;
             LOG("[vk] GPU overlap %s with shader global memory as copies (the game's frame fence waited one frame late; "
                 "LARECOMP_GPU_OVERLAP=%d: %s)\n", on ? "on" : "off", !on, on ? "off" : "on");
             return on;

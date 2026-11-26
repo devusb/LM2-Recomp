@@ -526,8 +526,8 @@ static bool overlap_on(void) {
     static int on = -1;
     if (on < 0) {
         const char *e = ENV("LARECOMP_GPU_OVERLAP");
-        on = !e || atoi(e) != 0;
-        LOG("[metal] GPU overlap %s (the game's frame fence waited one frame late; LARECOMP_GPU_OVERLAP=0: off)\n", on ? "on" : "off");
+        on = e && atoi(e) != 0;  // (off by default: LM2 HD rewrites its text's vertex data in place every frame - vulkan/exec.c)
+        LOG("[metal] GPU overlap %s (the game's frame fence waited one frame late; LARECOMP_GPU_OVERLAP=1: on)\n", on ? "on" : "off");
     }
     return on;
 }
