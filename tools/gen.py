@@ -775,8 +775,12 @@ def main():
                            for k in range(i + 1, min(i + 9, nw))):
                     t = pc + 8 + v
             # (a switch table sits right after its `add pc, rB, rO`, however far back the ADR forming its base is:
-            # main+0x602798, 30 instructions after its ADR)
-            if t is not None and m.in_text(t) and not (m.in_text(t - 4) and (m.word(t - 4) & 0xFFF0FFF0) == 0xE080F000):
+            # main+0x602798, 30 instructions after its ADR. And an address of data in the code - main+0x20955c, two
+            # floats an ADR points at for a vldr - is no function either: a function's first instruction is never
+            # conditional, and such data decodes as one (0x45fa0000: ldrbmi). A start there had cut its function in
+            # pieces, its switch cases ended up outside it, and the game stopped at the first mission.)
+            if t is not None and m.in_text(t) and (m.word(t) >> 28) == 0xE and \
+                    not (m.in_text(t - 4) and (m.word(t - 4) & 0xFFF0FFF0) == 0xE080F000):
                 start_set.add(t)
     for i, w in enumerate(m.words if not m.is32 else ()):  # (ADR / ADRP: A64 only)
         pc = m.lo + i * 4
