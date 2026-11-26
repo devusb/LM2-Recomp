@@ -1,11 +1,11 @@
-// User settings (dkcrrecomp.ini next to the executable's working directory), edited from the in-game menu.
+// User settings (lm2recomp.ini next to the executable's working directory), edited from the in-game menu.
 #pragma once
 #include <stdbool.h>
 
 enum { ASPECT_UNLOCKED = 0, ASPECT_ORIGINAL = 1 };
 enum { RES_MATCH = 0, /* 1..8 = 1x..8x */ RES_DYNAMIC = 9 /* output_scale.c's mode while dyn_res is on */, RES_Q75 = 10, RES_Q25 = 11, RES_Q50 = 12,
        RES_P720 = 13, RES_P1080 = 14, RES_P1440 = 15 /* that many lines, whatever the display (and on any GPU) */ };
-// (11 was 67% of the display: dkcrrecomp.ini "67%" now loads as RES_Q75)
+// (11 was 67% of the display: lm2recomp.ini "67%" now loads as RES_Q75)
 enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /* Windows: AMD FSR 1 */ };
 #ifdef __APPLE__
 #define UPSCALE_SHARP UPSCALE_METALFX  // each OS's non-bilinear upscaler (the default)

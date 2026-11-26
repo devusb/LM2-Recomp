@@ -1,8 +1,8 @@
 #!/bin/bash
 # tools/linux/rando_helper.sh <x86_64|aarch64> (inside the build container of that arch, tools/linux/appimage.sh): the
-# seed generator and the game code generator frozen by PyInstaller (tools/rando/rando_gen.spec, tools/dkcrgen.spec, as
+# seed generator and the game code generator frozen by PyInstaller (tools/rando/rando_gen.spec, tools/lm2gen.spec, as
 # `make rando-helper` / `make gen-helper`) with the container's pinned standalone Python 3.12 (tools/linux/Containerfile),
-# into build/linux/<arch>/helper/rando-gen and helper/dkcrgen. On arm64 oead and keystone-engine have no wheels on PyPI:
+# into build/linux/<arch>/helper/rando-gen and helper/lm2gen. On arm64 oead and keystone-engine have no wheels on PyPI:
 # pip builds them from source (slow under QEMU; kept in build/linux/<arch>/wheels for the next run).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -31,5 +31,5 @@ fi
     tools/rando/rando_gen.spec
 du -sh "$L/helper/rando-gen"
 "$V/bin/python" -m PyInstaller --noconfirm --clean --log-level WARN --distpath "$L/helper" --workpath "$L/pyinstaller" \
-    tools/dkcrgen.spec
-du -sh "$L/helper/dkcrgen"
+    tools/lm2gen.spec
+du -sh "$L/helper/lm2gen"

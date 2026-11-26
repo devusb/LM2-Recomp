@@ -11,13 +11,13 @@
 #include "cpu.h"
 
 #if defined(_WIN32)
-#define GAMELIB_NAME "dkcrgame.dll"
+#define GAMELIB_NAME "lm2game.dll"
 #define GAMELIB_EXPORT __declspec(dllexport)
 #elif defined(__APPLE__)
-#define GAMELIB_NAME "dkcrgame.dylib"
+#define GAMELIB_NAME "lm2game.dylib"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #else
-#define GAMELIB_NAME "dkcrgame.so"
+#define GAMELIB_NAME "lm2game.so"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #endif
 
@@ -27,7 +27,7 @@
 #ifndef GAMELIB_ID
 #define GAMELIB_ID "dev"
 #endif
-#define GAMELIB_ABI 3  // (2: DKCR's third module, subsdk0; 3: C++ exception records in Cpu)
+#define GAMELIB_ABI 4  // (2: DKCR's third module, subsdk0; 3: C++ exception records in Cpu; 4: subsdk1)
 #define GAMELIB_FULL_ID_SIZE 96
 
 // The id a library for the game files in game_dir has (<id>-<build ID>, id = GAMELIB_ID, or the iOS build's for an
@@ -58,6 +58,9 @@ typedef struct {
     const uint64_t *subsdk0_addrs;  // DKCR's subsdk0 (GAMELIB_ABI 2), the same way
     const GuestFn *subsdk0_fns;
     const uint64_t *subsdk0_count;
+    const uint64_t *subsdk1_addrs;  // LM2 HD's subsdk1, the movie player (GAMELIB_ABI 4; NULL without one)
+    const GuestFn *subsdk1_fns;
+    const uint64_t *subsdk1_count;
 } GameLibTables;
 
 // The library's one exported function (tools/gamelib_entry.c).

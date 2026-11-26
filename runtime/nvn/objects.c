@@ -777,7 +777,8 @@ static void set_shaders(Cpu *c, int stride) {
     p->backend = NULL;
     for (int i = 0; i < n; i++) {
         uint64_t code = *(uint64_t *)(data + i * stride);
-        const uint8_t *control = (const uint8_t *)(uintptr_t) * (uint64_t *)(data + i * stride + 8);
+        // (NVNshaderData {NVNbufferAddress data; const void *control}: a 32-bit game's pointer is 4 bytes, padding after)
+        const uint8_t *control = (const uint8_t *)(uintptr_t)GPTR_AT(data + i * stride + 8, 0);
         // stage from the Maxwell shader program header (after the 0x30-byte NVN header)
         uint32_t sph0 = *(uint32_t *)(uintptr_t)(code + 0x30);
         uint32_t stage;
@@ -816,7 +817,7 @@ NVN(nvnWindowBuilderGetNativeWindow) { RET(G(uint64_t, A(0), 8)); }
 NVN(nvnWindowBuilderGetNumTextures) { RET(G(uint32_t, A(0), 0x10)); }
 NVN(nvnWindowBuilderGetTexture) {
     int i = (int)A(1);
-    RET(i < (int)G(uint32_t, A(0), 0x10) ? ((uint64_t *)(uintptr_t)G(uint64_t, A(0), 0x18))[i] : 0);
+    RET(i < (int)G(uint32_t, A(0), 0x10) ? GPTR_AT(G(uint64_t, A(0), 0x18), i) : 0);
 }
 NVN(nvnWindowBuilderGetPresentInterval) { RET(G(uint32_t, A(0), 0x20)); }
 NVN(nvnWindowBuilderGetNumActiveTextures) { RET(G(uint32_t, A(0), 0x24)); }
@@ -825,7 +826,7 @@ NVN(nvnWindowInitialize) {
     NvnWindow *w = calloc(1, sizeof *w);
     w->num = (int)G(uint32_t, A(1), 0x10);
     if (w->num > 8) w->num = 8;
-    memcpy(w->textures, (void *)(uintptr_t)G(uint64_t, A(1), 0x18), w->num * 8);
+    for (int i = 0; i < w->num; i++) w->textures[i] = GPTR_AT(G(uint64_t, A(1), 0x18), i);
     w->interval = (int)G(uint32_t, A(1), 0x20);
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
     SET_HOST(A(0), w);
@@ -861,9 +862,13 @@ NVN(nvnQueueAcquireTexture) {
     w->next = (w->next + 1) % (w->active ? w->active : 1);
     RET(0);
 }
+// The window's crop (nvnWindowSetCrop) as of the latest present: the part of the texture that is the picture. LM2 HD
+// draws its 854x480 image into the corner of 1280x720 textures and sets the crop to it.
+int g_present_crop[4];
 NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     int i = (int)A(2);
+    memcpy(g_present_crop, w->crop, sizeof g_present_crop);
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
 }
 

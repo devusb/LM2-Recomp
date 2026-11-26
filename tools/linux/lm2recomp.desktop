@@ -2,7 +2,7 @@
 Type=Application
 Name=LAS Recomp
 Comment=The Legend of Zelda: Link's Awakening, recompiled (bring your own game files)
-Exec=dkcrrecomp
-Icon=dkcrrecomp
+Exec=lm2recomp
+Icon=lm2recomp
 Categories=Game;
 Terminal=false

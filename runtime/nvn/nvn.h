@@ -15,6 +15,16 @@
 #define HOST(T, guest) ((T *)(uintptr_t)(*(uint64_t *)(uintptr_t)(guest)))
 #define SET_HOST(guest, p) (*(uint64_t *)(uintptr_t)(guest) = (uint64_t)(uintptr_t)(p))
 #define G(T, base, off) (*(T *)((uint8_t *)(uintptr_t)(base) + (off)))
+// Entry i of a guest array of pointers (NVNtexture* const*, ...), as a host address: a 32-bit game's entries are 4 bytes
+static inline uint64_t gptr_at(const void *arr, int i) {
+#if GUEST32
+    uint32_t a = ((const uint32_t *)arr)[i];
+    return a ? GUEST_LO + a : 0;
+#else
+    return ((const uint64_t *)arr)[i];
+#endif
+}
+#define GPTR_AT(arr, i) gptr_at((const void *)(uintptr_t)(arr), (i))
 
 typedef struct NvnPool {
     uint64_t storage, size;

@@ -111,6 +111,15 @@ static CmdRec *record_copy(Cpu *c, uint32_t op, int arg, uint32_t len) {
     return r;
 }
 #define PLAIN(name, op) NVN(name) { Snap s = snap(c); record(c, op, 0, &s); }
+// NVNbufferRange arrays {NVNbufferAddress address; size_t size}: a 32-bit game's size is 4 bytes with 4 of padding
+// above it (16-byte entries either way), so only the low half counts (no buffer reaches 4 GB).
+static void ranges32(CmdRec *r, uint32_t n) {
+#if GUEST32
+    for (uint32_t i = 0; i < n; i++) ((uint32_t *)r->extra)[4 * i + 3] = 0;
+#else
+    (void)r; (void)n;
+#endif
+}
 
 // ---- state binding
 NVN(nvnCommandBufferBindProgram) {
@@ -130,7 +139,7 @@ NVN(nvnCommandBufferBindVertexAttribState) { record_copy(c, CMD_BIND_VERTEX_ATTR
 NVN(nvnCommandBufferBindVertexStreamState) { record_copy(c, CMD_BIND_VERTEX_STREAM, 2, (uint32_t)A(1) * 8); }
 
 // (cmd, first, count, const NVNbufferRange*) and the single-binding forms
-NVN(nvnCommandBufferBindVertexBuffers) { record_copy(c, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16); }
+NVN(nvnCommandBufferBindVertexBuffers) { ranges32(record_copy(c, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16), (uint32_t)A(2)); }
 NVN(nvnCommandBufferBindVertexBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_VERTEX_BUFFERS, 16, &s);
@@ -138,14 +147,14 @@ NVN(nvnCommandBufferBindVertexBuffer) {
     memcpy(r->extra, &s.x[2], 16);
 }
 // (cmd, stage, first, count, const NVNbufferRange*)
-NVN(nvnCommandBufferBindUniformBuffers) { record_copy(c, CMD_BIND_UNIFORM_BUFFERS, 4, (uint32_t)A(3) * 16); }
+NVN(nvnCommandBufferBindUniformBuffers) { ranges32(record_copy(c, CMD_BIND_UNIFORM_BUFFERS, 4, (uint32_t)A(3) * 16), (uint32_t)A(3)); }
 NVN(nvnCommandBufferBindUniformBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_UNIFORM_BUFFERS, 16, &s);
     r->x[0] = s.x[1]; r->x[1] = s.x[2]; r->x[2] = 1;
     memcpy(r->extra, &s.x[3], 16);
 }
-NVN(nvnCommandBufferBindStorageBuffers) { record_copy(c, CMD_BIND_STORAGE_BUFFERS, 4, (uint32_t)A(3) * 16); }
+NVN(nvnCommandBufferBindStorageBuffers) { ranges32(record_copy(c, CMD_BIND_STORAGE_BUFFERS, 4, (uint32_t)A(3) * 16), (uint32_t)A(3)); }
 NVN(nvnCommandBufferBindStorageBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_STORAGE_BUFFERS, 16, &s);
@@ -211,12 +220,13 @@ NVN(nvnCommandBufferSetRenderTargets) {
     int n = (int)s.x[1];
     if (n > 8) n = 8;
     RtRec rt = {0};
-    const uint64_t *colors = (const uint64_t *)(uintptr_t)s.x[2], *views = (const uint64_t *)(uintptr_t)s.x[3];
+    uint64_t colors = s.x[2], views = s.x[3];  // (arrays of guest pointers: nvn.h GPTR_AT)
     for (int i = 0; i < n; i++) {
-        rt.tex[i] = colors && colors[i] ? (uint64_t)(uintptr_t)HOST(NvnTexture, colors[i]) : 0;
-        if (views && views[i]) {
+        uint64_t ci = colors ? GPTR_AT(colors, i) : 0, vi = views ? GPTR_AT(views, i) : 0;
+        rt.tex[i] = ci ? (uint64_t)(uintptr_t)HOST(NvnTexture, ci) : 0;
+        if (vi) {
             rt.has_view[i] = 1;
-            memcpy(&rt.views[i], (void *)(uintptr_t)views[i], sizeof(NvnTextureView));
+            memcpy(&rt.views[i], (void *)(uintptr_t)vi, sizeof(NvnTextureView));
             nvn_texture_note_view((NvnTexture *)(uintptr_t)rt.tex[i], &rt.views[i]);
         }
     }

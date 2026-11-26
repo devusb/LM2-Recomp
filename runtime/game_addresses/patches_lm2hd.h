@@ -1,6 +1,6 @@
-// Donkey Kong Country Returns HD: no addresses yet. These are Link's Awakening's names (LAS features still compile
-// against them) with every value 0: DKCR has no code patches (tools/patches.py), so nothing hooks these sites.
-// Remove a name once the LAS feature that uses it is removed; add DKCR's own addresses as they are found.
+// Luigi's Mansion 2 HD: no addresses yet. These are Link's Awakening's names (LAS features still compile
+// against them) with every value 0: LM2 HD has no code patches (tools/patches.py), so nothing hooks these sites.
+// Remove a name once the LAS feature that uses it is removed; add LM2 HD's own addresses as they are found.
 // An X-macro list (no include guard): included with GA_ADDR(name, value) defined (runtime/game_addresses.h).
 
 GA_ADDR(ASPECT_LITERAL,                   0x0)

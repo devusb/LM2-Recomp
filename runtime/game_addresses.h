@@ -12,8 +12,8 @@ extern "C" {
 
 typedef struct GameAddrs {
 #define GA_ADDR(name, value) uint64_t name;
-#include "game_addresses/patches_dkcr.h"
-#include "game_addresses/runtime_dkcr.h"
+#include "game_addresses/patches_lm2hd.h"
+#include "game_addresses/runtime_lm2hd.h"
 #undef GA_ADDR
 } GameAddrs;
 

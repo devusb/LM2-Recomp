@@ -561,7 +561,7 @@ static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 
 // Tests of the bindings, through them like a real player:
 // LARECOMP_HOST_INPUT="frame:key:<SDL key name>:frames,frame:pad:<button>:frames,..." holds a host key / controller
-//   button (names as in dkcrrecomp.ini's bind_* lines: "Z", "Keypad 0", "south", "ltrigger"...);
+//   button (names as in lm2recomp.ini's bind_* lines: "Z", "Keypad 0", "south", "ltrigger"...);
 //   "frame:lstick:<x>/<y>:frames" holds the controller's left stick there (raw SDL units, y up: a drifting stick).
 // "frame:type:<text>" types <text> as real key events (down, text, up per character), through the overlay menu / name
 //   entry first like a player's typing; "{Escape}" (any SDL key name) presses that key. No ',' or ':' in <text>.
@@ -842,22 +842,23 @@ static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -
 
 // NpadFullKeyState / NpadHandheldState / NpadJoy*State share this layout (0x28 bytes):
 // {int64 sampling, u64 buttons, AnalogStick L {x,y}, AnalogStick R {x,y}, u32 attributes}
-static void fill_state(Cpu *c) {
-    uint8_t *s = (uint8_t *)(uintptr_t)c->x[0];
-    uint32_t id = *(uint32_t *)(uintptr_t)c->x[1];
+static void fill_state(Cpu *c) {  // (both guest ABIs: hle.h GPTR; the state structs have no pointers)
+    uint8_t *s = (uint8_t *)GPTR(0);
+    uint64_t idp = (uint64_t)(uintptr_t)GPTR(1);
+    uint32_t id = *(uint32_t *)(uintptr_t)idp;
     memset(s, 0, 0x28);
     *(int64_t *)s = ++sampling;
     static int nlog;
-    if (nlog < 6 && (sampling % 600) == 1) { nlog++; LOG("[input] GetNpadState id %#x lr %llx\n", id, c->x[30]); }
+    if (nlog < 6 && (sampling % 600) == 1) { nlog++; LOG("[input] GetNpadState id %#x lr %llx\n", id, c->x[GUEST_LR]); }
     if (id != 0) return;  // docked: only player 1 (FullKey); Handheld stays disconnected
     extern uint64_t g_watch_lo, g_watch_hi;
-    if (id == 0 && !g_pad_obj) g_pad_obj = c->x[1] - 8;
+    if (id == 0 && !g_pad_obj) g_pad_obj = idp - 8;
     if (id == 0 && !g_watch_lo && getenv("LARECOMP_WATCH_PAD")) {
         unsigned lo = 0x98 + 0x10, hi = 0x98 + 0x48;  // offsets from the controller manager
         sscanf(getenv("LARECOMP_WATCH_PAD"), "%x,%x", &lo, &hi);
-        g_watch_lo = c->x[1] - 8 - 0x98 + lo;
-        g_watch_hi = c->x[1] - 8 - 0x98 + hi;
-        LOG("[input] watching controller object %llx\n", c->x[1] - 8);
+        g_watch_lo = idp - 8 - 0x98 + lo;
+        g_watch_hi = idp - 8 - 0x98 + hi;
+        LOG("[input] watching controller object %llx\n", idp - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
     uint64_t held = key_buttons | pad_buttons | touch_buttons();
@@ -893,7 +894,7 @@ static void fill_state(Cpu *c) {
     if (ry < -16000) b |= 1ull << 23;
     *(uint64_t *)(s + 8) = b;
     static uint64_t last_b;
-    if (b != last_b && getenv("LARECOMP_INPUT")) LOG("[input] id %#x buttons %#llx (sampling %lld, lr %llx)\n", id, (unsigned long long)b, (long long)sampling, c->x[30]);
+    if (b != last_b && getenv("LARECOMP_INPUT")) LOG("[input] id %#x buttons %#llx (sampling %lld, lr %llx)\n", id, (unsigned long long)b, (long long)sampling, c->x[GUEST_LR]);
     last_b = b;
     *(int32_t *)(s + 16) = lx;
     *(int32_t *)(s + 20) = ly;
@@ -902,31 +903,32 @@ static void fill_state(Cpu *c) {
     *(uint32_t *)(s + 32) = 1;  // IsConnected
 }
 
-HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj", hid_state_fullkey) { fill_state(c); }
-HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj", hid_state_dual) { fill_state(c); }
-HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", hid_state_left) { fill_state(c); }
-HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj", hid_state_handheld) { fill_state(c); }
-HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", hid_state_right) { fill_state(c); }
+HLE_FUNC32("_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj", hid_state_fullkey) { fill_state(c); }
+HLE_FUNC32("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj", hid_state_dual) { fill_state(c); }
+HLE_FUNC32("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", hid_state_left) { fill_state(c); }
+HLE_FUNC32("_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj", hid_state_handheld) { fill_state(c); }
+HLE_FUNC32("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", hid_state_right) { fill_state(c); }
 
 // FullKey for player 1 only (we report docked mode, where Handheld is unavailable)
-HLE_FUNC("_ZN2nn3hid15GetNpadStyleSetERKj", hid_style_set) {
-    uint32_t id = *(uint32_t *)(uintptr_t)c->x[0];
+HLE_FUNC32("_ZN2nn3hid15GetNpadStyleSetERKj", hid_style_set) {
+    uint32_t id = *(uint32_t *)GPTR(0);
     static int nlog;
     if (nlog++ < 4) LOG("[input] GetNpadStyleSet id %#x\n", id);
-    c->x[0] = id == 0 ? 1 : 0;  // docked: no handheld controller
+    GRET(id == 0 ? 1 : 0);  // docked: no handheld controller
 }
 
 // BindNpadStyleSetUpdateEvent(id, SystemEventType*, clear mode): signaled once so the game sees a
 // controller connected.
 #include "../kernel.h"
-HLE_FUNC("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE", hid_bind_style_event) {
+HLE_FUNC32("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE", hid_bind_style_event) {
     uint32_t w, r;
     KEvent *ev = kernel_create_event_pair(&w, &r);
     pthread_mutex_lock(&g_klock);
     kernel_signal(ev);
     pthread_mutex_unlock(&g_klock);
-    uint64_t clear_mode = c->x[2];
-    c->x[0] = c->x[1];
+    // (the event pointer is passed on as the game gave it: AttachReadableHandleToSystemEvent is the game's own code)
+    uint64_t clear_mode = GARG(2);
+    c->x[0] = GARG(1);
     c->x[1] = r;
     c->x[2] = 0;
     c->x[3] = clear_mode;
@@ -936,20 +938,24 @@ HLE_FUNC("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS
 
 // The SDK vibration node graph stays recompiled; HID IPC 201/206 sends its
 // output to rumble.h / SDL using the native-layout handles below.
-HLE_FUNC("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", hid_init_vibration) { (void)c; }
-HLE_FUNC("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", hid_vibration_handles) {
-    uint32_t *out = (uint32_t *)(uintptr_t)c->x[0];
-    int n = (int)c->x[1] < 2 ? (int)c->x[1] : 2;
-    uint32_t id = *(uint32_t *)(uintptr_t)c->x[2];
+HLE_FUNC32("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", hid_init_vibration) { (void)c; }
+HLE_FUNC32("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", hid_vibration_handles) {
+    uint32_t *out = (uint32_t *)GPTR(0);
+    int n = (int)GARG(1) < 2 ? (int)GARG(1) : 2;
+    uint32_t id = *(uint32_t *)GPTR(2);
     // Native wire layout is style, player, device index, padding (one byte each).
     // The old synthetic handles placed the style byte in padding.
     for (int i = 0; i < n; i++) out[i] = 3u | ((id & 0xFF) << 8) | ((uint32_t)i << 16);
-    c->x[0] = (uint64_t)n;
+    GRET(n);
 }
-HLE_FUNC("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", hid_vibration_info) {
-    uint32_t *info = (uint32_t *)(uintptr_t)c->x[0];
-    uint32_t h = *(uint32_t *)(uintptr_t)c->x[1];
+HLE_FUNC32("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", hid_vibration_info) {
+    uint32_t *info = (uint32_t *)GPTR(0);
+    uint32_t h = *(uint32_t *)GPTR(1);
     info[0] = 1;        // VibrationDeviceType_LinearResonantActuator
     int side = rumble_side(h);
     info[1] = side < 0 ? 0 : (uint32_t)side + 1;  // None=0, Left=1, Right=2
 }
+
+// nn::hid::ShowControllerSupport: the system's "connect controllers" applet, which the SDK starts and then waits on.
+// The host's controllers are already connected: done at once, with success (LM2 HD calls it at startup).
+HLE_FUNC32("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", hid_show_controller_support) { GRET(0); }

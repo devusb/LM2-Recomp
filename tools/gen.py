@@ -22,7 +22,8 @@ from analyze import eh_frame_functions, landing_pads
 import chunk_bounds
 import lifter
 from lifter import CANON, Insn, Lifter, Unsupported, bits, emit_asm_batch, gaddr, hx, sext
-from nso import Nso, R_AARCH64_RELATIVE
+from nso import Nso, R_AARCH64_RELATIVE, R_ARM_RELATIVE
+from lifter32 import Lifter32
 
 SCRATCH_MEM = 0x7300000000
 
@@ -49,8 +50,12 @@ class Module:
         self.lo = base + n.text[0]
         self.hi = base + n.text[0] + n.text[1]
         self.words = struct.unpack(f'<{n.text[1] // 4}I', bytes(n.image[n.text[0]:n.text[0] + n.text[1]]))
-        self.lifter = Lifter(base, simd)
+        # A 32-bit (AArch32) module: tools/lifter32.py, r14 the link register, its own function and table rules
+        self.is32 = n.is32
+        self.lifter = Lifter32(base) if self.is32 else Lifter(base, simd)
+        self.link = 14 if self.is32 else 30
         self.cache = {}
+        self.data_words = set()  # (32-bit: switch table words inside a function, never lifted)
         self.stats = Counter()
         self.mu = None
 
@@ -74,14 +79,15 @@ class Module:
     def boundaries(self):
         n, b = self.nso, self.base
         starts = set()
-        for a in eh_frame_functions(n):
-            starts.add(b + a)
+        if not self.is32:  # (32-bit modules unwind with .ARM.exidx, not .eh_frame: not read yet)
+            for a in eh_frame_functions(n):
+                starts.add(b + a)
         for name, info, shndx, value, size in n.syms:
             if shndx and (info & 0xF) == 2:
                 starts.add(b + value)
         for off, typ, sym, add in n.relocs:
-            if typ == R_AARCH64_RELATIVE:
-                starts.add(b + add)
+            if typ == (R_ARM_RELATIVE if self.is32 else R_AARCH64_RELATIVE):
+                starts.add(b + add)  # (a Thumb function's odd address isn't in_text: Thumb isn't lifted yet)
         starts = sorted(a for a in starts if self.in_text(a))
         return starts
 
@@ -100,12 +106,75 @@ class Module:
 
     def jump_table(self, br_pc, entry, end):
         """Resolve `br xN` targets from a bounds-checked jump table, or None."""
+        if self.is32:
+            return self._jump_table32(br_pc, entry, end)
         r = self._jump_table_fallthrough(br_pc, entry, end)
         if r is None:
             r = self._jump_table_taken(br_pc, entry, end)
         if r is None:
             r = self._jump_table_masked(br_pc, entry, end)
         return r
+
+    def _jump_table32(self, br_pc, entry, end):
+        """clang's A32 switch: `cmp rI, #N ; bhi default ; ... ; add rB, pc, #k ; ldr rO, [rB, rI, lsl #2] ;
+        add pc, rB, rO`, then the table right after the `add pc`: N + 1 words, each a case's offset from the table's
+        start. The setup instructions may be scheduled apart, with others in between. Returns the targets, and marks
+        the table's words as data (scan / emit_function skip them)."""
+        w = self.word(br_pc)
+        if (w & 0xFFF0FFF0) != 0xE080F000:
+            return None
+        rb, ro = bits(w, 16, 4), bits(w, 0, 4)
+        base = br_pc + 4
+        ri = None
+        for a in range(br_pc - 4, max(entry, br_pc - 4 * 24) - 4, -4):  # back to the setup (straight-line code only)
+            aw = self.word(a)
+            if ri is None and (aw & 0xFFFFFFF0) == (0xE7900100 | rb << 16 | ro << 12):  # ldr rO, [rB, rI, lsl #2]
+                ri = bits(aw, 0, 4)
+                continue
+            if (aw & 0xFFFFF000) == (0xE28F0000 | rb << 12) and not bits(aw, 8, 4):  # add rB, pc, #k
+                if a + 8 + bits(aw, 0, 8) != base:
+                    return None
+                break
+            if self.lift(a).kind != 'op':
+                break
+        if ri is None:
+            return None
+        count = None
+        for a in range(br_pc - 12, max(entry, br_pc - 4 * 24) - 4, -4):  # the bound: cmp rI, #N then bhi / bhs
+            cw, bw = self.word(a), self.word(a + 4)
+            if (cw & 0xFFFFF000) == (0xE3500000 | ri << 16) and not bits(cw, 8, 4) and                     (bw & 0xFF000000) in (0x8A000000, 0x2A000000):
+                count = bits(cw, 0, 8) + (1 if bw >> 24 == 0x8A else 0)
+                break
+        targets = []
+        if count:
+            if count > 4096:
+                return None
+            for i in range(count):
+                off = self.word(base + 4 * i) if self.in_text(base + 4 * i) else None
+                if off is None:
+                    return None
+                t = (base + sext(off, 32)) & 0xFFFFFFFF
+                if not (entry <= t < end) or t % 4:
+                    return None
+                targets.append(t)
+        else:
+            # The bound is on another register (`lsr r1, r0, #1 ; cmp r1, #N`): the table ends at its first word that
+            # isn't a case's offset (code: an ARM instruction word is no small offset), or where the nearest case
+            # after it starts (clang lays the cases out after the table)
+            first_after = end
+            count = 0
+            while base + 4 * count < first_after and count < 4096 and self.in_text(base + 4 * count):
+                t = (base + sext(self.word(base + 4 * count), 32)) & 0xFFFFFFFF
+                if not (entry <= t < end) or t % 4:
+                    break
+                if t >= base:
+                    first_after = min(first_after, t)
+                targets.append(t)
+                count += 1
+            if count < 2:
+                return None
+        self.data_words.update(range(base, base + 4 * count, 4))
+        return sorted(set(targets))
 
     def _jump_table_masked(self, br_pc, entry, end):
         """Form: and idx, x, #(2^k - 1) ; <address math> ; br - no bounds check, the mask is the bound (DKCR's
@@ -301,6 +370,19 @@ class Module:
 
     def computed_target(self, br_pc, entry):
         """True if the br register comes from address arithmetic (a table) rather than a load."""
+        if self.is32:
+            w = self.word(br_pc)
+            if (w & 0xFFF0FFF0) == 0xE080F000:  # (an `add pc, rB, rO` whose table wasn't read: a jump within the function)
+                return True
+            if (w & 0xFFFFFFF0) == 0xE12FFF10:  # bx rN with rN from an ADR just before (compiler-rt's __udivsi3 enters
+                rn = w & 15                     # its unrolled loop at `adr ip, end ; sub ip, ip, r3, lsl #2 ; ... ; bx ip`)
+                for a in range(br_pc - 4, max(entry, br_pc - 4 * 8) - 4, -4):
+                    aw = self.word(a)
+                    if (aw & 0xFFFFF000) == (0xE28F0000 | rn << 12):
+                        return True
+                    if self.lift(a).kind != 'op':
+                        return False
+            return False
         rn = bits(self.word(br_pc), 5, 5)
         a = br_pc - 4
         while a >= entry and br_pc - a <= 4 * 16:
@@ -321,6 +403,8 @@ class Module:
         labels, ext, tables = {entry}, set(), {}
         terminated = False
         for a in range(entry, end, 4):
+            if a in self.data_words:
+                continue
             ins = self.lift(a)
             if ins.kind in ('b', 'bcond'):
                 t = ins.target
@@ -343,14 +427,25 @@ class Module:
                     self.stats['br_all_labels'] += 1
                 else:
                     self.stats['br_dispatch'] += 1
-            terminated = ins.kind in ('b', 'br', 'ret', 'trap')
+            terminated = ins.kind in ('b', 'br', 'ret', 'trap') and getattr(ins, 'pred', None) is None
         if not terminated and end < self.hi:
             ext.add(end)
         return labels, ext, tables
 
     def render_single(self, ins, a, jump, refs):
-        """C for one lifted instruction (no batching); used for patch variants."""
+        """C for one lifted instruction (no batching); used for patch variants and 32-bit control transfers."""
+        pred = getattr(ins, 'pred', None)
+        if pred or (self.is32 and ins.code and ins.kind in ('bl', 'blr', 'br', 'ret')):
+            # (32-bit: the statements before the transfer - pop's loads, blx's target - then it, all under its condition)
+            ins.pred, code = None, ins.code
+            ins.code = ''
+            try:
+                body = ' '.join(([code] if code else []) + self.render_single(ins, a, jump, refs))
+            finally:
+                ins.pred, ins.code = pred, code
+            return [f'if ({pred}) {{ {body} }}' if pred else body]
         k = ins.kind
+        lr = f'c->x[{self.link}]'
         if k == 'asm':
             return [emit_asm_batch([ins.asm])]
         if k in ('op', 'trap'):
@@ -363,10 +458,10 @@ class Module:
             t = ins.target
             if self.in_text(t):
                 refs.add(t)
-                return [f'c->x[30] = {gaddr(a + 4)}; {fname(t)}(c);']
-            return [f'c->x[30] = {gaddr(a + 4)}; c->pc = {gaddr(t)}; rt_dispatch(c);']
+                return [f'{lr} = {gaddr(a + 4)}; {fname(t)}(c);']
+            return [f'{lr} = {gaddr(a + 4)}; c->pc = {gaddr(t)}; rt_dispatch(c);']
         if k == 'blr':
-            return [f'c->pc = {ins.target}; c->x[30] = {gaddr(a + 4)}; rt_dispatch(c);']
+            return [f'c->pc = {ins.target}; {lr} = {gaddr(a + 4)}; rt_dispatch(c);']
         if k == 'br':
             return [f'c->pc = {ins.target}; __attribute__((musttail)) return rt_dispatch(c);']
         if k == 'ret':
@@ -417,7 +512,7 @@ class Module:
         # missed some cases then still reaches the right instruction instead of aborting.
         all_labels = bool(tables)
         if all_labels:
-            labels = set(range(entry, end, 4))
+            labels = set(range(entry, end, 4)) - self.data_words
         rando_here = [a for a in range(entry, end, 4) if a - self.base in RANDO_CODE]
         if rando_here:
             labels = set(labels)
@@ -436,6 +531,8 @@ class Module:
                     labels.add(t)
         last = None
         for a in range(entry, end, 4):
+            if a in self.data_words:  # (a switch table's words: data)
+                continue
             ins = self.lift(a)
             if a in labels:
                 flush()
@@ -469,6 +566,11 @@ class Module:
                 last = 'op'
                 continue
             k = ins.kind
+            if self.is32 and k in ('bl', 'blr', 'br', 'ret') and (ins.code or getattr(ins, 'pred', None))                     and not (k == 'br' and tables.get(a)):
+                flush()
+                out.append('    ' + ' '.join(self.render_single(ins, a, jump, refs)))
+                last = k if getattr(ins, 'pred', None) is None else 'op'
+                continue
             if k == 'asm':
                 if len(batch) >= 24:
                     flush()
@@ -492,13 +594,15 @@ class Module:
                 t = ins.target
                 if self.in_text(t):
                     refs.add(t)
-                    out.append(f'    c->x[30] = {gaddr(a + 4)}; {fname(t)}(c);')
+                    out.append(f'    c->x[{self.link}] = {gaddr(a + 4)}; {fname(t)}(c);')
                 else:
-                    out.append(f'    c->x[30] = {gaddr(a + 4)}; c->pc = {gaddr(t)}; rt_dispatch(c);')
+                    out.append(f'    c->x[{self.link}] = {gaddr(a + 4)}; c->pc = {gaddr(t)}; rt_dispatch(c);')
             elif k == 'blr':
-                out.append(f'    c->pc = {ins.target}; c->x[30] = {gaddr(a + 4)}; rt_dispatch(c);')
+                out.append(f'    c->pc = {ins.target}; c->x[{self.link}] = {gaddr(a + 4)}; rt_dispatch(c);')
             elif k == 'br':
                 jt = tables.get(a)
+                if self.is32 and ins.code:  # (32-bit: the statements computing c->pc)
+                    out.append('    ' + ins.code)
                 if jt == 'all':
                     out.append(f'    c->pc = {ins.target}; goto L_dispatch;')
                     continue
@@ -511,7 +615,7 @@ class Module:
             elif k == 'ret':
                 # libunwind's Registers_arm64::jumpto (... ldp x0, x1, [x0]; mov sp, x16; ret): every register restored
                 # for a landing pad up the stack, which a C return can't reach (runtime/cpu.h RtEhFrame)
-                if a - 8 >= entry and self.word(a - 4) == 0x9100021F and self.word(a - 8) == 0xA9400400:
+                if not self.is32 and a - 8 >= entry and self.word(a - 4) == 0x9100021F and self.word(a - 8) == 0xA9400400:
                     out.append('    rt_eh_resume(c);  /* libunwind jumpto: to the landing pad in x30 */')
                     self.stats['eh_jumpto'] += 1
                 out.append('    return;')
@@ -521,7 +625,8 @@ class Module:
             out.append('    ' + jump(end) if end < self.hi else f'    rt_udf(c, {gaddr(end)});')
         if all_labels:
             out.append('L_dispatch:')
-            cases = ' '.join(f'case {case_key(t)}: goto L_{t:x};' for t in range(entry, end, 4))
+            cases = ' '.join(f'case {case_key(t)}: goto L_{t:x};' for t in range(entry, end, 4)
+                             if t not in self.data_words)
             out.append(f'    switch ({switch_on("c->pc")}) {{ {cases} default: break; }}')
             out.append('    __attribute__((musttail)) return rt_dispatch(c);')
         out.append('}')
@@ -614,8 +719,8 @@ def main():
             version = game_addresses.select_build_id(m.nso.build_id)
         except game_addresses.UnknownGameVersion as e:
             sys.exit(f'{args.name}: {e}')
-        lasgame = version != 'dkcr'
-        if lasgame:  # (DKCR has no code patches yet: tools/patches.py's sites are Link's Awakening's)
+        lasgame = version not in ('dkcr', 'lm2hd')
+        if lasgame:  # (DKCR and LM2 HD have no code patches yet: tools/patches.py's sites are Link's Awakening's)
             import patches
             HOOKS, PATCHES = patches.HOOKS, patches.PATCHES
         label, build_id = game_addresses.VERSIONS[version]
@@ -631,7 +736,7 @@ def main():
     # Partition text into functions; any branch/call target outside its function becomes a new
     # boundary (splitting the containing function) until a fixpoint is reached.
     start_set = set(starts)
-    for i, w in enumerate(m.words):
+    for i, w in enumerate(m.words if not m.is32 else ()):  # (32-bit: BL targets come from scan())
         if (w & 0xFC000000) == 0x94000000:
             t = m.lo + i * 4 + sext26(w) * 4
             if m.in_text(t):
@@ -639,7 +744,41 @@ def main():
     # Code addresses materialized in registers (callbacks, vtables built at runtime): ADR, or
     # ADRP followed shortly by ADD on the same register.
     adrp_regs = {}
-    for i, w in enumerate(m.words):
+    if m.is32:
+        # 32-bit position-independent code forms a function's address from a literal and the pc:
+        # `ldr rX, [pc, #k] ; ... ; add rY, pc, rX` (the literal: target - (add's address + 8)), or
+        # `add rY, pc, #imm` (ADR). Callbacks reached only that way (the SDK's std::call_once targets) are function
+        # starts. (An ADR whose register feeds `add pc, rY, ...` soon after is a switch table's base: not one.)
+        nw = len(m.words)
+        for i, w in enumerate(m.words):
+            pc = m.lo + i * 4
+            t = None
+            if (w & 0xFFFF0FF0) == 0xE08F0000:  # add rd, pc, rm
+                rm = w & 15
+                for j in range(i - 1, max(i - 17, -1), -1):
+                    lw = m.words[j]
+                    if (lw & 0xFF7F0000) == 0xE51F0000 and (lw >> 12) & 15 == rm:  # ldr rm, [pc, #+/-k]
+                        k = lw & 0xFFF
+                        lit = m.lo + j * 4 + 8 + (k if lw & (1 << 23) else -k)
+                        if m.lo <= lit < m.base + len(m.nso.image) - 4:
+                            v = struct.unpack_from('<I', m.nso.image, lit - m.base)[0]
+                            t = (pc + 8 + v) & 0xFFFFFFFF
+                        break
+                    if f"c->x[{rm}] =" in m.lift(m.lo + j * 4).code:  # rm written by something else (the lifted C says)
+                        break
+            elif (w & 0xFFFF0000) == 0xE28F0000:  # adr rd, #imm
+                rot, imm = ((w >> 8) & 15) * 2, w & 0xFF
+                v = ((imm >> rot) | (imm << (32 - rot))) & 0xFFFFFFFF if rot else imm
+                rd = (w >> 12) & 15
+                if not any((m.words[k] & 0xFFFFF000) == (0xE080F000 | rd << 16) or
+                           m.words[k] == (0xE12FFF10 | rd)  # (or `bx rd`: a computed jump within the function)
+                           for k in range(i + 1, min(i + 9, nw))):
+                    t = pc + 8 + v
+            # (a switch table sits right after its `add pc, rB, rO`, however far back the ADR forming its base is:
+            # main+0x602798, 30 instructions after its ADR)
+            if t is not None and m.in_text(t) and not (m.in_text(t - 4) and (m.word(t - 4) & 0xFFF0FFF0) == 0xE080F000):
+                start_set.add(t)
+    for i, w in enumerate(m.words if not m.is32 else ()):  # (ADR / ADRP: A64 only)
         pc = m.lo + i * 4
         if (w & 0x9F000000) == 0x10000000:  # ADR
             imm = ((w >> 5) & 0x7FFFF) << 2 | ((w >> 29) & 3)
@@ -691,7 +830,7 @@ def main():
     all_entries = sorted(entries)
     m.eh_frames, m.eh_pads_in, m.eh_pad_owner = {}, {}, {}
     unregistered = 0
-    for s, (e, pads) in landing_pads(m.nso).items():
+    for s, (e, pads) in (landing_pads(m.nso) if not m.is32 else {}).items():  # (32-bit: EHABI, not read yet)
         s, e, pads = args.base + s, args.base + e, [args.base + p for p in pads]
         if s in entries:
             m.eh_frames[s] = (e, pads)
@@ -773,7 +912,8 @@ def main():
         firsts.append(fns[0][0] if fns else None)
         done += len(fns)
         path = os.path.join(args.outdir, f'{args.name}_{nchunks:03d}.c')
-        text = ['#include "cpu.h"\n' + ('#include "simd.h"\n' if m.lifter.sc else '')]
+        text = ['#include "a32.h"\n' if m.is32 else
+                '#include "cpu.h"\n' + ('#include "simd.h"\n' if m.lifter.sc else '')]
         if args.dyn_base:
             text += ['extern __attribute__((visibility("hidden"))) uint64_t lasgame_gb;\n']
         text += [f'void {fname(r)}(Cpu *c);\n' for r in sorted(refs)]

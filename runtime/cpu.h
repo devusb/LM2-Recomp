@@ -1,5 +1,11 @@
 // Guest CPU state and helpers used by recompiled code.
 #pragma once
+// GUEST32: the game is 32-bit (AArch32; tools/lifter32.py): r0-r15 in x[0..15], the link register r14. The build
+// sets it for this project (Makefile).
+#ifndef GUEST32
+#define GUEST32 0
+#endif
+#define GUEST_LR (GUEST32 ? 14 : 30)
 #include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>

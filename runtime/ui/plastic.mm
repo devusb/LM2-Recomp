@@ -29,7 +29,7 @@ const PlasticTheme &plastic_theme(void) {
     static bool init;
     if (!init) {
         init = true;
-        // DKCR Recomp's jungle look (our own art, in the style of the game's menus): a deep jungle-green panel in
+        // LM2 Recomp's jungle look (our own art, in the style of the game's menus): a deep jungle-green panel in
         // patches, in a dark wooden frame with a light wood edge; rows, buttons and tabs are wooden planks with a teal
         // zig-zag trim (plastic_pill), the selection banana yellow with a bright yellow trim and dark brown text;
         // titles and section heads banana yellow. Cream text on the planks keeps 4.5:1.

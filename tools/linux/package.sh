@@ -5,7 +5,7 @@
 # as an AppDir and packed by appimagetool: build/dist/LAS Recomp-<version>-linux-<arch>.AppImage
 # (named like the macOS / Windows releases; GitHub shows it as LAS.Recomp-<version>-linux-<arch>.AppImage).
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): rando-gen/, what the start screen
-# builds the game code with on the player's machine (runtime/gamebuild.c: dkcrgen/, zig/ from tools/fetch_zig.sh,
+# builds the game code with on the player's machine (runtime/gamebuild.c: lm2gen/, zig/ from tools/fetch_zig.sh,
 # gamelib-src/), the window icon, the start screen font. No game code: that's built from the player's own files. usr/lib: the libraries from deps/ only - glibc, libstdc++, the Vulkan loader and the
 # GPU drivers are the system's (a bundled loader would not find the user's drivers). No game files or fonts.
 set -euo pipefail
@@ -31,14 +31,14 @@ else
 fi
 
 # the app alone (the game code is built on the player's machine)
-make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/dkcrrecomp"
-if nm "$B/dkcrrecomp" | grep ' f_70' >/dev/null; then echo "$B/dkcrrecomp has game code linked in"; exit 1; fi
+make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/lm2recomp"
+if nm "$B/lm2recomp" | grep ' f_70' >/dev/null; then echo "$B/lm2recomp has game code linked in"; exit 1; fi
 ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 
 # ---- AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
-cp "$B/dkcrrecomp" "$APPDIR/usr/bin/"
-llvm-strip --strip-debug "$APPDIR/usr/bin/dkcrrecomp"  # (symbols stay: crash backtraces name functions)
+cp "$B/lm2recomp" "$APPDIR/usr/bin/"
+llvm-strip --strip-debug "$APPDIR/usr/bin/lm2recomp"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
@@ -49,19 +49,19 @@ cp third_party/fonts/DejaVu/LICENSE "$APPDIR/usr/bin/DejaVu-LICENSE.txt"
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
 [ -d "$L/helper/rando-gen" ] || { echo "no seed generator helper: tools/linux/rando_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/rando-gen" "$APPDIR/usr/bin/"
-[ -d "$L/helper/dkcrgen" ] || { echo "no game code generator helper: tools/linux/rando_helper.sh $ARCH first"; exit 1; }
-cp -R "$L/helper/dkcrgen" build/zig "$APPDIR/usr/bin/"
+[ -d "$L/helper/lm2gen" ] || { echo "no game code generator helper: tools/linux/rando_helper.sh $ARCH first"; exit 1; }
+cp -R "$L/helper/lm2gen" build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    "$APPDIR/usr/bin/gamelib-src/"
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
-cp tools/linux/dkcrrecomp.desktop "$APPDIR/"
-cp docs/icon/icon_1024.png "$APPDIR/dkcrrecomp.png" && ln -sf dkcrrecomp.png "$APPDIR/.DirIcon"
+cp tools/linux/lm2recomp.desktop "$APPDIR/"
+cp docs/icon/icon_1024.png "$APPDIR/lm2recomp.png" && ln -sf lm2recomp.png "$APPDIR/.DirIcon"
 
-# libraries: what dkcrrecomp needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
+# libraries: what lm2recomp needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
-todo=("$APPDIR/usr/bin/dkcrrecomp")
+todo=("$APPDIR/usr/bin/lm2recomp")
 while [ ${#todo[@]} -gt 0 ]; do
     f=${todo[0]}; todo=("${todo[@]:1}")
     for n in $(needed "$f"); do
@@ -75,7 +75,7 @@ while [ ${#todo[@]} -gt 0 ]; do
         fi
     done
 done
-patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/dkcrrecomp"
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/lm2recomp"
 if ls "$APPDIR/usr/lib" | grep -iE 'x264|x265|xvid|postproc|vulkan'; then  # (no GPL codecs, no Vulkan loader)
     echo "package: library that must not ship"; exit 1
 fi

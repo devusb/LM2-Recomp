@@ -326,6 +326,10 @@ static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int
     t->core = core < 0 ? 0 : core;
     t->cpu.x[0] = arg;
     t->cpu.sp = stack_top & ~15ull;
+#if GUEST32  // (r13 is the game's sp, a 32-bit address)
+    t->cpu.x[0] = (uint32_t)arg;
+    t->cpu.x[13] = (uint32_t)(stack_top & ~15ull);
+#endif
     t->cpu.excl_addr = ~0ull;
     t->cpu.thread = t;
     pthread_mutex_lock(&g_klock);  // (two guest threads may create threads at once: one id and TLS slot each)
@@ -379,6 +383,12 @@ static void *hang_watch(void *arg);
 
 void kernel_run_main(KThread *t, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3, uint64_t x4) {
     t->cpu.x[0] = x0; t->cpu.x[1] = x1; t->cpu.x[2] = x2; t->cpu.x[3] = x3; t->cpu.x[4] = x4;
+#if GUEST32  // AAPCS: r0-r3 hold the first four (32-bit) arguments, the fifth is on the stack at sp
+    for (int i = 0; i < 4; i++) t->cpu.x[i] = (uint32_t)t->cpu.x[i];
+    t->cpu.x[4] = 0;
+    t->cpu.x[13] -= 8;
+    *(uint32_t *)(uintptr_t)(GUEST_LO + t->cpu.x[13]) = (uint32_t)x4;
+#endif
     thread_start(t);  // the host main thread goes on to run the window event loop
     pthread_mutex_lock(&g_klock);
     g_main_thread = t;
@@ -724,6 +734,118 @@ static _Atomic uint64_t svc_wait_ns[32][0x80], svc_calls[32][0x80];
 static int prof_svc = -1;
 
 static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc);
+
+#if GUEST32
+// A 32-bit game's SVCs (switchbrew "SVC", the Argument32 / Return32 columns): moved into the AArch64 layout svc_impl
+// takes, then the results back. Most keep each argument's register with 32-bit pointers; the "split" ones place
+// arguments elsewhere, a 64-bit value in a register pair (the first named register: the low half). Pointer
+// arguments are widened to host addresses (rt.h GUEST32: GUEST_LO + the 32-bit address); addresses svc_impl
+// returns are host addresses, whose low half is the game's. Registers that aren't outputs keep their values, as the
+// kernel leaves them.
+static uint64_t g32(uint64_t v) { return v ? GUEST_LO + (uint32_t)v : 0; }
+// LARECOMP_WATCH32=<32-bit address> (debugging): log where the word there was seen to change - at SVCs and at
+// dispatch misses (calls to a new indirect target), with the thread and the code address.
+static uint32_t watch32_addr, watch32_last;
+static int watch32_init;
+void watch32_check(Cpu *c, const char *where, uint64_t pc) {
+    if (!watch32_init) {
+        const char *e = getenv("LARECOMP_WATCH32");
+        watch32_addr = e ? (uint32_t)strtoul(e, NULL, 16) : 0;
+        watch32_init = 1;
+    }
+    if (!watch32_addr) return;
+    uint32_t now = *(volatile uint32_t *)(uintptr_t)(GUEST_LO + watch32_addr);
+    if (now == watch32_last) return;
+    LOG("[watch32] %08x: %08x -> %08x (at %s %llx, thread %llu, lr %08x)\n", watch32_addr, watch32_last, now, where,
+        (unsigned long long)pc, (unsigned long long)(t_cur ? t_cur->id : 0), (unsigned)c->x[14]);
+    watch32_last = now;
+}
+// A 32-bit game stopped (svcBreak, a fault): its registers, and the words on its stack that are code addresses (return
+// addresses: the call chain, innermost first), each as module+offset (map them with tools/sym.py).
+static void guest32_report(Cpu *c, const char *what) {
+    char b[160];
+    LOG("[%s] r0-r3 %08x %08x %08x %08x r4-r7 %08x %08x %08x %08x\n", what, (unsigned)c->x[0], (unsigned)c->x[1],
+        (unsigned)c->x[2], (unsigned)c->x[3], (unsigned)c->x[4], (unsigned)c->x[5], (unsigned)c->x[6], (unsigned)c->x[7]);
+    LOG("[%s] r8-r12 %08x %08x %08x %08x %08x sp %08x lr %08x\n", what, (unsigned)c->x[8], (unsigned)c->x[9],
+        (unsigned)c->x[10], (unsigned)c->x[11], (unsigned)c->x[12], (unsigned)c->x[13], (unsigned)c->x[14]);
+    {   // nn::os's current thread (TLS + 0x1fc in the 32-bit SDK) and its handle (+0xf0), and the words r4-r8 point at
+        uint32_t th = *(uint32_t *)(uintptr_t)(c->tpidrro + 0x1fc);
+        uint32_t h = th ? *(uint32_t *)(uintptr_t)(GUEST_LO + th + 0xf0) : 0;
+        LOG("[%s] tls %08x thread %08x handle %08x (kernel: %08x)\n", what, (unsigned)c->tpidrro, th, h,
+            t_cur ? t_cur->handle : 0);
+        uint64_t bp = loader_find_symbol("_ZN2nn2os6detail16g_OsBootParamterE");
+        if (bp) LOG("[%s] g_OsBootParamter %08x: %08x %08x %08x %08x\n", what, (unsigned)bp, ((uint32_t *)bp)[0],
+                    ((uint32_t *)bp)[1], ((uint32_t *)bp)[2], ((uint32_t *)bp)[3]);
+        for (int i = 4; i <= 8; i++) {
+            uint32_t v = (uint32_t)c->x[i];
+            if (v >= 0x200000 && v < 0xF0000000u && !(v & 3))
+                LOG("[%s]   [r%d] = %08x\n", what, i, *(uint32_t *)(uintptr_t)(GUEST_LO + v));
+        }
+    }
+    uint32_t sp = (uint32_t)c->x[13];
+    int n = 0;
+    for (uint32_t a = sp & ~3u; a < sp + 0x2000 && n < 24; a += 4) {
+        uint64_t h = GUEST_LO + a;
+        if (a < (uint32_t)GUEST_STACK_OFF || a >= (uint32_t)(GUEST_STACK_OFF + STACK_SIZE)) break;
+        uint32_t v = *(uint32_t *)(uintptr_t)h;
+        for (int mi = 0; mi < g_nmodules; mi++) {
+            Module *m = &g_modules[mi];
+            uint64_t hv = GUEST_LO + v;
+            if (hv >= m->base + m->text_off && hv < m->base + m->text_off + m->text_size && !(v & 3)) {
+                snprintf(b, sizeof b, "%s+0x%llx", m->name, (unsigned long long)(hv - m->base));
+                LOG("[%s]   stack %08x: %s\n", what, a, b);
+                n++;
+            }
+        }
+    }
+}
+static void svc_entry32(Cpu *c, uint32_t imm, uint64_t pc) {
+    uint64_t *x = c->x, r[8];
+    for (int i = 0; i < 8; i++) r[i] = (uint32_t)x[i];
+    unsigned out = 1;  // (bit i: ri is an output; r0, the result, always)
+    switch (imm) {
+    case 0x01: out = 3; break;                                          // SetHeapSize(_, size) -> r1 address
+    case 0x02: case 0x03: case 0x2C: case 0x2D: case 0x27: case 0x1B: case 0x1D:  // (address in r0)
+        x[0] = g32(r[0]); break;
+    case 0x04: case 0x05: x[0] = g32(r[0]); x[1] = g32(r[1]); break;   // Map / UnmapMemory(dst, src, size)
+    case 0x06: x[0] = g32(r[0]); x[2] = g32(r[2]); out = 3; break;     // QueryMemory(info*, _, addr) -> r1
+    case 0x08:                                                          // CreateThread: r0 priority, r4 core
+        x[1] = r[1]; x[2] = r[2]; x[3] = g32(r[3]); x[4] = r[0]; x[5] = (uint64_t)(int64_t)(int32_t)r[4];
+        out = 3; break;
+    case 0x0B: x[0] = r[0] | r[1] << 32; out = 0; break;              // SleepThread(ns in r0:r1)
+    case 0x0C: out = 3; break;                                          // GetThreadPriority -> r1
+    case 0x0E: out = 0xF; break;                                        // GetThreadCoreMask(_, _, handle r2)
+    case 0x0F: x[2] = r[2] | r[3] << 32; break;                        // SetThreadCoreMask(h, core, mask r2:r3)
+    case 0x13: case 0x14: x[1] = g32(r[1]); break;                     // Map / UnmapSharedMemory(h, addr, ...)
+    case 0x15: x[1] = g32(r[1]); out = 3; break;                       // CreateTransferMemory -> r1 handle
+    case 0x18: x[1] = g32(r[1]); x[3] = r[0] | r[3] << 32; out = 3; break;  // WaitSynchronization: timeout r0:r3
+    case 0x1A: x[1] = g32(r[1]); break;                                // ArbitrateLock(h, addr, tag)
+    case 0x1C: x[0] = g32(r[0]); x[1] = g32(r[1]); x[3] = r[3] | r[4] << 32; break;  // WaitProcessWideKeyAtomic
+    case 0x1E: out = 3; break;                                          // GetSystemTick -> r0:r1
+    case 0x1F: x[1] = g32(r[1]); out = 3; break;                       // ConnectToNamedPort(_, name) -> r1
+    case 0x22: x[0] = g32(r[0]); break;                                // SendSyncRequestWithUserBuffer
+    case 0x24: case 0x25: out = 7; break;                               // GetProcessId / GetThreadId -> r1:r2
+    case 0x26: x[1] = g32(r[1]); break;                                // Break(reason, info*, size)
+    case 0x29: x[3] = r[0] | r[3] << 32; out = 7; break;              // GetInfo(_, id0, handle, id1 in r0:r3)
+    case 0x33: x[0] = g32(r[0]); break;                                // GetThreadContext3(out*, handle)
+    case 0x34: x[0] = g32(r[0]); x[3] = r[3] | r[4] << 32; break;     // WaitForAddress: timeout r3:r4
+    case 0x35: x[0] = g32(r[0]); break;                                // SignalToAddress(addr, type, value, n)
+    case 0x45: out = 7; break;                                          // CreateEvent -> r1, r2
+    }
+    watch32_check(c, "svc", imm == 0x26 ? 0x26 : pc);
+    svc_entry(c, imm, pc);
+    watch32_check(c, "svc", pc);
+    uint64_t v[8];
+    for (int i = 0; i < 8; i++) v[i] = x[i];
+    switch (imm) {  // (64-bit results back as register pairs)
+    case 0x0E: v[2] = (uint32_t)x[2]; v[3] = x[2] >> 32; break;
+    case 0x1E: v[1] = x[0] >> 32; break;
+    case 0x24: case 0x25: case 0x29: v[2] = x[1] >> 32; break;
+    }
+    for (int i = 0; i < 8; i++) x[i] = out >> i & 1 ? (uint32_t)v[i] : r[i];
+}
+#endif
+
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {
     rt_unwind_point();
     KThread *t = t_cur;
@@ -731,7 +853,11 @@ void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {
         t->svc_pc = pc;
         __atomic_store_n(&t->in_svc, true, __ATOMIC_SEQ_CST);
     }
+#if GUEST32
+    svc_entry32(c, imm, pc);
+#else
     svc_entry(c, imm, pc);
+#endif
     if (t) __atomic_store_n(&t->in_svc, false, __ATOMIC_SEQ_CST);
     rt_unwind_point();
 }
@@ -787,6 +913,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         heap_size = size;
         region_remove(SETHEAP_BASE);
         if (size) region_add(SETHEAP_BASE, size, 5, 3);
+#if GUEST32  // (it is the graphics window: rt.h)
+        if (size) window_mapped(SETHEAP_BASE, size);
+#endif
         x[0] = R_OK;
         x[1] = SETHEAP_BASE;
         break;
@@ -947,6 +1076,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     }
     case 0x26:  // Break
         if (x[0] & 0x80000000u) { LOG("[kernel] Break notification %llx\n", x[0]); x[0] = R_OK; break; }
+#if GUEST32
+        guest32_report(c, "svcBreak");
+#endif
         FATAL("svcBreak(reason=%llx, info=%llx, size=%llx) at %llx\n", x[0], x[1], x[2], pc);
     case 0x27: debug_string(x[0], x[1]); x[0] = R_OK; break;
     case 0x29: {  // GetInfo(_, id0, handle, id1)
@@ -1092,6 +1224,9 @@ void kernel_dump_threads(const char *prefix) {
             KObject *o = h > 0x100 && h - 0x100 < MAX_HANDLES ? handles[h - 0x100] : NULL;
             LOG("%s   handle %x type %d%s\n", prefix, h, o ? (int)o->type : 0, o && o->signaled ? " signaled" : "");
         }
+#if GUEST32  // (a 32-bit game: its stack's code addresses, the call chain - innermost first)
+        if (waiting) guest32_report(&t->cpu, prefix);
+#endif
         uint64_t fp = t->cpu.x[29];  // guest frames: [fp] = caller's fp, [fp + 8] = return address
         for (int i = 0; i < 12 && fp >= STACK_BASE && fp < STACK_BASE + STACK_SIZE && !(fp & 15); i++) {
             LOG("%s   frame %d: lr %llx\n", prefix, i, (unsigned long long)*(uint64_t *)(uintptr_t)(fp + 8));

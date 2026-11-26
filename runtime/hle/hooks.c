@@ -6,7 +6,7 @@
 // (HOOKS[site][1], in order).
 //
 // DKCR has no hook sites yet (Link's Awakening's were removed with its features). To add one: name its address in
-// runtime/game_addresses/patches_dkcr.h, list it in tools/patches.py HOOKS (with the instruction word it checks), and
+// runtime/game_addresses/patches_lm2hd.h, list it in tools/patches.py HOOKS (with the instruction word it checks), and
 // handle it below by comparing site with GA(NAME).
 #include "../game_addresses.h"
 #include <stdint.h>

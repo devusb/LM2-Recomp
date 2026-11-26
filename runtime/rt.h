@@ -47,7 +47,23 @@ extern uint64_t g_guest_lo;
 #define GUEST_LO     GUEST_CANON
 #endif
 // (each region's offset from GUEST_LO: constants, so the layout is checked below whether the start is one or not)
-#if PLAT_IOS                                          // (packed: the modules end at +0x5000000, main 29 MB, sdk 13 MB)
+#if GUEST32
+// A 32-bit game (Luigi's Mansion 2 HD): its whole address space is the window's first 4 GB. GUEST_LO is 4 GB
+// aligned, so a guest address is the low 32 bits of its host address (runtime/a32.h M32). The modules sit at the
+// bases the game code is generated at (Makefile `gen`); the rest is the 64-bit layout, packed.
+// LM2 HD's SDK takes its memory with SetHeapSize (total application memory - in use - 1 MB: 0xc9400000 of the
+// 0xcd500000 GetInfo 21 reports), not the alias region as DKCR's: so the SetHeapSize heap is the graphics window
+// (HEAP_BASE, imported whole by the renderers), with room for that request, and the alias region is the same range.
+#define GUEST_SIZE       0x0100000000ull                 // 4 GB
+#define HEAP_MAX         0x00CA000000ull                 // 3.16 GB, 0x20000000-0xEA000000
+#define HLE_OFF          0x0008000000ull
+#define TLS_OFF          0x0009000000ull
+#define HLE_HEAP_OFF     0x000A000000ull
+#define GUEST_STACK_OFF  0x0010000000ull
+#define HEAP_OFF         0x0020000000ull
+#define SETHEAP_SIZE     HEAP_MAX
+#define SETHEAP_OFF      HEAP_OFF
+#elif PLAT_IOS                                        // (packed: the modules end at +0x5000000, main 29 MB, sdk 13 MB)
 #define GUEST_SIZE       0x0150000000ull                 // 5.25 GB
 #define HEAP_MAX         0x00D0000000ull                 // 3.25 GB
 #define HLE_OFF          0x0008000000ull
@@ -75,17 +91,26 @@ extern uint64_t g_guest_lo;
 // DKCR's main is 110 MB in memory (LAS's was 29 MB), so the modules are spaced wider than LAS's main+64 MB sdk:
 // main 0x6e51000 bytes, subsdk0 (the video player) 0x681000, sdk 0xc16000, each with room to spare.
 // (The game code is generated at these same bases: Makefile `gen`, runtime/gamebuild.c, tools/sym.py.)
+#if GUEST32  // (main 0x3829000 bytes, subsdk0 - NVIDIA's GLSL compiler - 0x966000, subsdk1 - the movie player -
+             // 0x596000, sdk 0xc4c000)
+#define MAIN_BASE        (GUEST_LO + 0x0000200000ull)
+#define SUBSDK0_BASE     (GUEST_LO + 0x0004000000ull)
+#define SUBSDK1_BASE     (GUEST_LO + 0x0005000000ull)
+#define SDK_BASE         (GUEST_LO + 0x0006000000ull)
+#define MODULES_END_OFF  0x0007000000ull
+#else
 #define MAIN_BASE        (GUEST_LO + 0x0000000000ull)
 #define SUBSDK0_BASE     (GUEST_LO + 0x0007000000ull)
 #define SDK_BASE         (GUEST_LO + 0x0008000000ull)
 #define MODULES_END_OFF  0x0009000000ull                 // (sdk's end, rounded up)
+#endif
 _Static_assert(MODULES_END_OFF <= HLE_OFF, "the game modules run into HLE (the iOS layout predates DKCR)");
 #define HLE_BASE         (GUEST_LO + HLE_OFF)            // fake addresses for host-implemented functions
 #define HLE_SIZE         0x0000100000ull
 #define TLS_BASE         (GUEST_LO + TLS_OFF)
 #define TLS_SIZE         0x0000100000ull
 #define HLE_HEAP         (GUEST_LO + HLE_HEAP_OFF)       // guest-visible memory owned by host code
-#define HLE_HEAP_SIZE    0x000E000000ull
+#define HLE_HEAP_SIZE    (GUEST32 ? 0x0006000000ull : 0x000E000000ull)
 // The game's graphics memory lives in one window the renderers import whole (HEAP_BASE / HEAP_MAX: "the heap" in
 // runtime/nvn, kernel_heap_size its extent). LAS took its memory from SetHeapSize; DKCR's SDK never calls it and
 // maps physical memory into the alias region instead (nn::os's address space manager: svcMapPhysicalMemory), where
@@ -103,9 +128,9 @@ _Static_assert(HLE_OFF + HLE_SIZE <= TLS_OFF && TLS_OFF + TLS_SIZE <= HLE_HEAP_O
                "the HLE regions overlap");
 _Static_assert(SETHEAP_OFF >= HLE_HEAP_OFF + HLE_HEAP_SIZE || SETHEAP_OFF + SETHEAP_SIZE <= HLE_OFF,
                "the SetHeapSize heap runs into HLE");
-_Static_assert(SETHEAP_OFF >= HEAP_OFF + HEAP_MAX || SETHEAP_OFF + SETHEAP_SIZE <= HEAP_OFF,
+_Static_assert(GUEST32 || SETHEAP_OFF >= HEAP_OFF + HEAP_MAX || SETHEAP_OFF + SETHEAP_SIZE <= HEAP_OFF,
                "the SetHeapSize heap runs into the alias region");
-_Static_assert(HEAP_OFF + HEAP_MAX <= GUEST_STACK_OFF || GUEST_STACK_OFF + 0x0040000000ull <= HEAP_OFF,
+_Static_assert(HEAP_OFF + HEAP_MAX <= GUEST_STACK_OFF || GUEST_STACK_OFF + (GUEST32 ? 0x0010000000ull : 0x0040000000ull) <= HEAP_OFF,
                "the heap runs into the stacks");
 _Static_assert(SETHEAP_OFF + SETHEAP_SIZE <= GUEST_SIZE && HEAP_OFF + HEAP_MAX <= GUEST_SIZE, "past the window's end");
 

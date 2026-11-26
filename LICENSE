@@ -1,7 +1,7 @@
 MIT License
 
 Copyright (c) 2026 Peiikai (LAS Recomp)
-Copyright (c) 2026 the DKCR Recomp authors
+Copyright (c) 2026 the LM2 Recomp authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21,6 +21,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This license covers DKCR Recomp's own code and the LAS Recomp code it is built on. It does not cover Donkey Kong
+This license covers LM2 Recomp's own code and the LAS Recomp code it is built on. It does not cover Donkey Kong
 Country Returns HD, The Legend of Zelda: Link's Awakening or any other Nintendo property, nor the third-party
 components in third_party/, which keep their own licenses.

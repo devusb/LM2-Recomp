@@ -163,7 +163,7 @@ std::unique_ptr<BuildCache> acquire(const char *game_dir) {
     return c;
 }
 bool library_name(const std::string &s) {
-    return s == "dkcrgame.dll" || s == "dkcrgame.so" || s == "dkcrgame.dylib" ||
+    return s == "lm2game.dll" || s == "lm2game.so" || s == "lm2game.dylib" ||
            s == "lasgame-ios.dylib";  // (the iOS library built on any desktop, runtime/gamebuild.c GAMEBUILD_IOS)
 }
 void recover(BuildCache *c) {

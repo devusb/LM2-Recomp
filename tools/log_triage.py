@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Log triage for GitHub issues: a short summary of the dkcrrecomp.log files attached to an issue.
+"""Log triage for GitHub issues: a short summary of the lm2recomp.log files attached to an issue.
 
 .github/workflows/log_triage.yml runs it when an issue or a comment is added or edited. It reads the issue
 and its comments through the GitHub API, downloads the attached logs (github.com/user-attachments/files/... links
-whose file name starts with "dkcrrecomp", at most MAX_BYTES each), and keeps ONE bot comment per issue up to date
+whose file name starts with "lm2recomp", at most MAX_BYTES each), and keeps ONE bot comment per issue up to date
 with a summary of the newest logs, plus a "log: crash" / "log: device-lost" / "log: ok" label for the newest one.
 Shader variants the shipped list lacks ("[shader] record ..." lines) are listed in the comment, folded, and the issue
 gets the "log: new shaders" label, so they can be merged into runtime/nvn/shader_variants.txt
@@ -27,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-MARKER = "<!-- dkcrrecomp-log-triage -->"
+MARKER = "<!-- lm2recomp-log-triage -->"
 MAX_BYTES = 20 * 1024 * 1024  # per log
 MAX_LOGS = 3                  # newest logs summarised per comment
 LABELS = {"crash": ("log: crash", "b60205", "Newest attached log ends in a crash or hang"),
@@ -262,8 +262,8 @@ def render(entries, total):
            "This is an automatic summary of the LAS Recomp log files attached to this issue. It only reads the logs, "
            "so a person will still look at the details.",
            "",
-           "For a new report, please attach `dkcrrecomp.log` from LAS Recomp's data folder (it always holds the latest "
-           "run; `dkcrrecomp-backup-*.log` there are the earlier runs)."]
+           "For a new report, please attach `lm2recomp.log` from LAS Recomp's data folder (it always holds the latest "
+           "run; `lm2recomp-backup-*.log` there are the earlier runs)."]
     for k, (src, r) in enumerate(entries):
         out += ["", f"#### {'Newest log' if k == 0 else 'Earlier log'}: {src}"]
         out.append(summarise(r) if isinstance(r, dict) else f"- Could not read this log: {clean(r, 120)}")
@@ -288,7 +288,7 @@ class Api:
         url = path if path.startswith("https://") else f"https://api.github.com/repos/{self.repo}/{path}"
         req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
                                      headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json",
-                                              "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "dkcrrecomp-log-triage"})
+                                              "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lm2recomp-log-triage"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = resp.read()
             link = resp.headers.get("Link", "")
@@ -316,7 +316,7 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 def download(url):
     if not ATTACH_RE.fullmatch(url): raise ValueError("not a GitHub attachment link")
     opener = urllib.request.build_opener(_Redirects)
-    req = urllib.request.Request(url, headers={"User-Agent": "dkcrrecomp-log-triage"})  # (no token: public files)
+    req = urllib.request.Request(url, headers={"User-Agent": "lm2recomp-log-triage"})  # (no token: public files)
     with opener.open(req, timeout=60) as resp:
         if int(resp.headers.get("Content-Length") or 0) > MAX_BYTES: raise ValueError("log larger than 20 MB")
         data = resp.read(MAX_BYTES + 1)
@@ -325,11 +325,11 @@ def download(url):
 
 
 def attachments(text):
-    """dkcrrecomp*.log / *.txt attachment links in a body, in order, without repeats"""
+    """lm2recomp*.log / *.txt attachment links in a body, in order, without repeats"""
     seen, out = set(), []
     for u in ATTACH_RE.findall(text or ""):
         name = urllib.parse.unquote(u.rsplit("/", 1)[1]).lower()
-        if name.startswith("dkcrrecomp") and name.endswith((".log", ".txt")) and u not in seen:
+        if name.startswith("lm2recomp") and name.endswith((".log", ".txt")) and u not in seen:
             seen.add(u)
             out.append(u)
     return out
@@ -353,7 +353,7 @@ def run_issue():
         found += [(u, f"comment from {c['created_at'][:10]}", c["html_url"]) for u in attachments(c.get("body"))]
     seen = set()  # (a quote reply repeats the quoted comment's links: each log once, where it was attached)
     found = [f for f in found if f[0] not in seen and not seen.add(f[0])]
-    if not found: print("no dkcrrecomp log attached: nothing to do"); return
+    if not found: print("no lm2recomp log attached: nothing to do"); return
     newest = list(reversed(found))[:MAX_LOGS]
     entries = []
     for u, where, link in newest:

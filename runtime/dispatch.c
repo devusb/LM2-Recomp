@@ -9,7 +9,7 @@
 #include "hle.h"
 
 typedef struct { const uint64_t *addrs; const GuestFn *fns; uint64_t count, lo, hi; } FnTable;
-enum { NTABLES = 3 };  // main, sdk, subsdk0 (DKCR's video player)
+enum { NTABLES = GUEST32 ? 4 : 3 };  // main, sdk, subsdk0 (DKCR's video player; LM2's GLSL compiler), subsdk1
 static FnTable tables[NTABLES];
 
 // HLE stubs live at fake addresses HLE_BASE + 16*i
@@ -24,7 +24,7 @@ static struct { uint64_t addr; HostFn fn; const char *name; } overrides[MAX_OVER
 static int override_count;
 
 // Host implementations registered by name (runtime/hle/*.c fill this via HLE_FUNC)
-typedef struct { const char *name; HostFn fn; } HleImpl;
+typedef struct { const char *name; HostFn fn; int abi32; } HleImpl;  // (hle.h HleImplEntry)
 #ifdef __APPLE__
 extern const HleImpl __start_hle_impls[] __asm__("section$start$__DATA$__hle_impls");
 extern const HleImpl __stop_hle_impls[] __asm__("section$end$__DATA$__hle_impls");
@@ -41,6 +41,17 @@ HostFn hle_lookup_impl(const char *name) {
     if (skip && strstr(name, skip)) return NULL;
     const HleImpl *start = __start_hle_impls, *stop = __stop_hle_impls;
     __asm__("" : "+r"(start), "+r"(stop));  // separate objects: keep the compiler from reasoning about them
+    for (const HleImpl *p = start; p < stop; p++)
+        if (p->name && !strcmp(p->name, name) && (!GUEST32 || p->abi32)) return p->fn;
+    // (GUEST32: only the ones written for both ABIs - hle.h HLE_FUNC32; the rest read AArch64 arguments, and the
+    // game's own SDK code runs instead)
+    return NULL;
+}
+
+// The host function registered for a name whichever ABI it reads (GUEST32's NVN shim wraps the AArch64 ones).
+HostFn hle_lookup_impl_any(const char *name) {
+    const HleImpl *start = __start_hle_impls, *stop = __stop_hle_impls;
+    __asm__("" : "+r"(start), "+r"(stop));
     for (const HleImpl *p = start; p < stop; p++)
         if (p->name && !strcmp(p->name, name)) return p->fn;
     return NULL;
@@ -115,9 +126,26 @@ void *hle_alloc(uint64_t size) {
 
 void dispatch_init(void) {  // (after gamelib_load)
     const GameLibTables *g = gamelib_tables();
+#if GUEST32
+    if (!g->subsdk1_addrs) FATAL("the game code library has no subsdk1\n");
+    const uint64_t *src[NTABLES] = {g->main_addrs, g->sdk_addrs, g->subsdk0_addrs, g->subsdk1_addrs};
+    const GuestFn *fns[NTABLES] = {g->main_fns, g->sdk_fns, g->subsdk0_fns, g->subsdk1_fns};
+    const uint64_t cnt[NTABLES] = {*g->main_count, *g->sdk_count, *g->subsdk0_count, *g->subsdk1_count};
+    // The library lists the game's 32-bit addresses: moved into the window (rt.h GUEST32), where dispatch looks
+    // (rt_dispatch widens a 32-bit pc the same way).
+    static uint64_t *moved[NTABLES];
+    for (int t = 0; t < NTABLES; t++) {
+        free(moved[t]);
+        moved[t] = malloc(cnt[t] * sizeof *moved[t]);
+        if (!moved[t]) FATAL("out of memory\n");
+        for (uint64_t i = 0; i < cnt[t]; i++) moved[t][i] = GUEST_LO + (uint32_t)src[t][i];
+        src[t] = moved[t];
+    }
+#else
     const uint64_t *src[NTABLES] = {g->main_addrs, g->sdk_addrs, g->subsdk0_addrs};
     const GuestFn *fns[NTABLES] = {g->main_fns, g->sdk_fns, g->subsdk0_fns};
     const uint64_t cnt[NTABLES] = {*g->main_count, *g->sdk_count, *g->subsdk0_count};
+#endif
 #ifdef LARECOMP_DYN_BASE
     // The library lists the game's own addresses (gen.py --dyn-base): moved to where the window is (rt.h).
     static uint64_t *moved[NTABLES];
@@ -178,6 +206,10 @@ static inline unsigned dcache_slot(uint64_t pc) { return (unsigned)((pc >> 4) ^ 
 
 __attribute__((noinline)) static GuestFn dispatch_slow(Cpu *c) {
     uint64_t pc = c->pc;
+#if GUEST32
+    if (!(pc >> 32)) pc |= GUEST_LO;  // (the game's 32-bit address: rt.h GUEST32)
+    { extern void watch32_check(Cpu *c, const char *where, uint64_t pc); watch32_check(c, "call", pc); }
+#endif
     if (pc >= HLE_BASE && pc < HLE_BASE + HLE_SIZE) {
         rt_unwind_point();  // (HLE calls aren't cached below, so every one passes here: a reboot's safe point)
         int i = (int)((pc - HLE_BASE) / 16);
@@ -192,11 +224,12 @@ __attribute__((noinline)) static GuestFn dispatch_slow(Cpu *c) {
     GuestFn f = dispatch_lookup(pc);
     if (!f) {
         uint64_t off;
-        const char *s = loader_symbol_at(c->x[30], &off);
-        FATAL("no function at %llx (lr=%llx %s+%llx)\n", pc, c->x[30], s ? s : "?", off);
+        uint64_t lr = c->x[GUEST_LR] | (GUEST32 ? GUEST_LO : 0);
+        const char *s = loader_symbol_at(lr, &off);
+        FATAL("no function at %llx (lr=%llx %s+%llx)\n", pc, lr, s ? s : "?", off);
     }
-    unsigned h = dcache_slot(pc);
-    dcache[h].addr = pc;
+    unsigned h = dcache_slot(c->pc);
+    dcache[h].addr = c->pc;  // (as the game has it: rt_dispatch compares c->pc)
     dcache[h].fn = f;
     return f;
 }
@@ -220,11 +253,11 @@ void rt_dispatch(Cpu *c) {
 }
 
 void guest_call(Cpu *c, uint64_t addr) {
-    uint64_t lr = c->x[30];
-    c->x[30] = 0;
+    uint64_t lr = c->x[GUEST_LR];
+    c->x[GUEST_LR] = 0;
     c->pc = addr;
     rt_dispatch(c);
-    c->x[30] = lr;
+    c->x[GUEST_LR] = lr;
 }
 
 // Host pc -> recompiled guest function containing it ("f_<addr>"), for hosts without symbol lookup.
@@ -262,7 +295,7 @@ const char *rt_host_fn_name(uint64_t pc, uint64_t *offset) {
 }
 
 static const char *host_sym(uint64_t pc, uint64_t *offset) {
-    // (game functions first: they live in dkcrgame.dll, which the OS lookup can only name as a whole)
+    // (game functions first: they live in lm2game.dll, which the OS lookup can only name as a whole)
     const char *s = rt_host_fn_name(pc, offset);
     return s ? s : plat_symbol(pc, offset);
 }

@@ -302,7 +302,7 @@ void vk_device_fault_report(void) {
 }
 
 // Each memory heap: its size, the driver's budget for this process (smaller when other programs hold that memory),
-// this process's use and the part DKCR Recomp allocated through VMA. Logged at start and when an allocation fails
+// this process's use and the part LM2 Recomp allocated through VMA. Logged at start and when an allocation fails
 // (issue #45: out of device memory on a 6 GB GTX 1060 - our own use, or other programs'?).
 void vk_log_memory(const char *why) {
     if (!g_vk.vma) return;
@@ -1875,7 +1875,14 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         output_scale(dw, dh, false, SDL_GetTicksNS() / 1e9, game_ms, win_ms, &os);
         double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh, shape = os.shape;
         output_scale_log((unsigned long long)frame, dw, dh, &os);  // (diagnostics: [scale] on a change)
-        float crop[4] = {0, 0, 1, 1};  // uv origin and size: the whole game image
+        float crop[4] = {0, 0, 1, 1};  // uv origin and size: the whole game image, or the window's crop of it
+        {
+            extern int g_present_crop[4];  // (objects.c: texels, from the texture's origin; the flip comes after)
+            const int *cr = g_present_crop;
+            if (cr[2] > 0 && cr[3] > 0 && t->width && t->height)
+                crop[0] = (float)cr[0] / t->width, crop[1] = (float)cr[1] / t->height,
+                crop[2] = (float)cr[2] / t->width, crop[3] = (float)cr[3] / t->height;
+        }
         (void)shape;
         extern void renderer_set_alloc_scale(float ax, float ay);
         renderer_set_alloc_scale((float)os.ax, (float)os.ay);
@@ -2145,7 +2152,7 @@ void ui_window_init(void) {
                                             getenv("LARECOMP_HOST_INPUT") || getenv("LARECOMP_BIND_TEST"));
         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
     }
-    window = SDL_CreateWindow("DKCR Recomp", win_w, win_h, wflags);
+    window = SDL_CreateWindow("LM2 Recomp", win_w, win_h, wflags);
 #ifdef __ANDROID__
     // opened with the screen locked / off: no surface to make the window on yet; it comes once the activity shows.
     // SDL_PumpEvents sleeps while the app is paused, so the 5 s count only time in the foreground, and a window that
@@ -2154,7 +2161,7 @@ void ui_window_init(void) {
         if (tries == 0) LOG("[vk] waiting for the Android window (%s)\n", SDL_GetError());
         SDL_PumpEvents();
         SDL_Delay(50);
-        window = SDL_CreateWindow("DKCR Recomp", win_w, win_h, wflags);
+        window = SDL_CreateWindow("LM2 Recomp", win_w, win_h, wflags);
     }
 #endif
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());

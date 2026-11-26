@@ -1,4 +1,4 @@
-// DKCR Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
+// LM2 Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
 #include <SDL3/SDL.h>
 #include "platform.h"
 #if defined(__ANDROID__) || PLAT_IOS
@@ -22,10 +22,17 @@ const char *g_romfs_dir;
 
 // rtld normally passes these to nn::init::Start: run every module's init/fini arrays.
 static void run_array(Cpu *c, uint64_t arr, uint64_t size) {
+#if GUEST32  // (32-bit entries: guest addresses, widened by dispatch)
+    for (uint64_t i = 0; i < size / 4; i++) {
+        uint32_t fn = ((uint32_t *)arr)[i];
+        if (fn) guest_call(c, fn);
+    }
+#else
     for (uint64_t i = 0; i < size / 8; i++) {
         uint64_t fn = ((uint64_t *)arr)[i];
         if (fn) guest_call(c, fn);
     }
+#endif
 }
 
 // nn::init::Start calls x2 right after nnosInitialize and x3 after nninitStartup, just before
@@ -36,6 +43,12 @@ static void module_init(Cpu *c, Module *m) {
     LOG("init %s (DT_INIT %llx, %llu init_array entries)\n", m->name, m->init, m->init_array_sz / 8);
     if (m->init) guest_call(c, m->init);
     else run_array(c, m->init_array, m->init_array_sz);
+#if GUEST32  // (debugging: the main thread's nn::os handle - g_OsBootParamter, and the ThreadType at TLS + 0x1fc)
+    uint64_t bp = loader_find_symbol("_ZN2nn2os6detail16g_OsBootParamterE");
+    uint32_t th = *(uint32_t *)(uintptr_t)(c->tpidrro + 0x1fc);
+    LOG("[boot] after %s: g_OsBootParamter %08x, thread %08x handle %08x\n", m->name, bp ? *(uint32_t *)bp : 0, th,
+        th ? *(uint32_t *)(uintptr_t)(GUEST_LO + th + 0xf0) : 0);
+#endif
 }
 
 static Module *module_named(const char *name) {
@@ -44,7 +57,20 @@ static Module *module_named(const char *name) {
     FATAL("module %s isn't loaded\n", name);
 }
 // As rtld: the SDK first, then the other libraries (DKCR's subsdk0, the video player, imports from it).
-static void rtld_init_sdk(Cpu *c) { module_init(c, module_named("sdk")); module_init(c, module_named("subsdk0")); }
+static void rtld_init_sdk(Cpu *c) {
+#if GUEST32  // (debugging the main thread's handle: nnosInitialize keeps it in g_OsBootParamter)
+    uint64_t bp = loader_find_symbol("_ZN2nn2os6detail16g_OsBootParamterE");
+    if (bp) LOG("[boot] before sdk init: g_OsBootParamter %08x %08x\n", ((uint32_t *)bp)[0], ((uint32_t *)bp)[1]);
+#endif
+    module_init(c, module_named("sdk"));
+#if GUEST32
+    if (bp) LOG("[boot] after sdk init: g_OsBootParamter %08x %08x\n", ((uint32_t *)bp)[0], ((uint32_t *)bp)[1]);
+#endif
+    module_init(c, module_named("subsdk0"));
+#if GUEST32
+    module_init(c, module_named("subsdk1"));
+#endif
+}
 static void rtld_init_main(Cpu *c) { module_init(c, module_named("main")); }
 // DKCR's SDK calls a third function after nnMain returns, before nninitFinalizeSdkModule and nnosQuickExit:
 // the modules' finalizers. The game is quit from the host, so there is nothing to run.
@@ -231,7 +257,11 @@ static void boot(const char *root) {
         // Unity calls it, LAS never did) stores its hook through it. The loader binds symbols itself and rtld
         // doesn't run, so it gets a slot of our own: the hook is stored and never called.
         uint64_t p = loader_find_symbol("_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
+#if GUEST32
+        if (p && !*(uint32_t *)p) *(uint32_t *)p = (uint32_t)(uintptr_t)hle_alloc(8);
+#else
         if (p && !*(uint64_t *)p) *(uint64_t *)p = (uint64_t)(uintptr_t)hle_alloc(8);
+#endif
     }
     { extern void settings_load(void); settings_load(); }
     kernel_init();
@@ -254,7 +284,11 @@ static void boot(const char *root) {
 
     // DKCR's newer SDK: nn::init::Start(thread_handle, args_region, init_sdk, init_main, fini) - it calls init_sdk
     // after nnosInitialize, init_main after nninitStartup (the game's constructors need its heap), fini after nnMain.
+#if GUEST32  // (the 32-bit SDK's: unsigned int handle / args region)
+    uint64_t start = loader_find_symbol("_ZN2nn4init5StartEjjPFvvES2_S2_");
+#else
     uint64_t start = loader_find_symbol("_ZN2nn4init5StartEmmPFvvES2_S2_");
+#endif
     if (!start) FATAL("nn::init::Start not found\n");
     uint64_t init_sdk = hle_register("<rtld_init_sdk>", rtld_init_sdk);
     uint64_t init_main = hle_register("<rtld_init_main>", rtld_init_main);
@@ -282,7 +316,7 @@ static void log_startup_info(void) {
     char ram[32] = "RAM unknown";
     if (si.ram && tenths % 10) snprintf(ram, sizeof ram, "%llu.%llu GB RAM", tenths / 10, tenths % 10);
     else if (si.ram) snprintf(ram, sizeof ram, "%llu GB RAM", tenths / 10);
-    fprintf(stderr, "[info] DKCR Recomp %s, %s, %s%s, %s%s%s\n", larecomp_version(), si.os[0] ? si.os : "unknown OS",
+    fprintf(stderr, "[info] LM2 Recomp %s, %s, %s%s, %s%s%s\n", larecomp_version(), si.os[0] ? si.os : "unknown OS",
             si.cpu[0] ? si.cpu : "unknown CPU", cores, ram, si.package ? ", " : "", si.package ? si.package : "");
 }
 
@@ -297,8 +331,8 @@ static void metal_hud_relaunch(void) {
     char path[1100], dir[900];
     const char *e = getenv("LARECOMP_SETTINGS");
     if (e && *e) snprintf(path, sizeof path, "%s", e);
-    else if (rt_data_root_early(dir, sizeof dir)) snprintf(path, sizeof path, "%s/dkcrrecomp.ini", dir);
-    else snprintf(path, sizeof path, "dkcrrecomp.ini");  // (dev mode: the starting directory)
+    else if (rt_data_root_early(dir, sizeof dir)) snprintf(path, sizeof path, "%s/lm2recomp.ini", dir);
+    else snprintf(path, sizeof path, "lm2recomp.ini");  // (dev mode: the starting directory)
     FILE *f = fopen(path, "r");
     if (!f) {  // (not renamed yet: settings.c renames larecomp.ini on its first read, after this)
         char *slash = strrchr(path, '/');
@@ -342,7 +376,7 @@ static void fs_draw(double f, const char *step) {
     float s = 2.0f, cw = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE * s;
     SDL_SetRenderScale(fs_ren, s, s);
     SDL_SetRenderDrawColor(fs_ren, 255, 214, 90, 255);
-    const char *title = "DKCR Recomp - first start";
+    const char *title = "LM2 Recomp - first start";
     SDL_RenderDebugText(fs_ren, (w / s - SDL_strlen(title) * cw / s) / 2, 40 / s, title);
     SDL_SetRenderDrawColor(fs_ren, 230, 230, 230, 255);
     const char *a = "Building the game code from your game files.";
@@ -366,7 +400,7 @@ static bool fs_cancelled(void) { return fs_quit; }
 
 static void first_start_build(const char *root) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return;
-    fs_win = SDL_CreateWindow("DKCR Recomp", 760, 300, 0);
+    fs_win = SDL_CreateWindow("LM2 Recomp", 760, 300, 0);
     fs_ren = fs_win ? SDL_CreateRenderer(fs_win, NULL) : NULL;
     if (fs_ren) SDL_SetRenderVSync(fs_ren, 1);
     fs_draw(0, "Starting...");
@@ -381,8 +415,8 @@ static void first_start_build(const char *root) {
     if (!ok) {
         LOG("[main] first start: the game code couldn't be built: %s\n", why);
         char msg[700];
-        SDL_snprintf(msg, sizeof msg, "The game code couldn't be built:\n%s\n\nDetails are in dkcrrecomp.log next to the program.", why);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DKCR Recomp", msg, NULL);
+        SDL_snprintf(msg, sizeof msg, "The game code couldn't be built:\n%s\n\nDetails are in lm2recomp.log next to the program.", why);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LM2 Recomp", msg, NULL);
         exit(1);
     }
 }
@@ -437,14 +471,14 @@ int main(int argc, char **argv) {
         return iosexport_run_cli(arg_kit, root) ? 0 : 1;
     }
 #else
-    if (build_ios) { fprintf(stderr, "the iOS export isn't in this build of DKCR Recomp\n"); return 1; }
+    if (build_ios) { fprintf(stderr, "the iOS export isn't in this build of LM2 Recomp\n"); return 1; }
 #endif
-    // The release's instructions: exefs/ and romfs/ next to dkcrrecomp.exe (the data folder) - or in extracted/ as before
+    // The release's instructions: exefs/ and romfs/ next to lm2recomp.exe (the data folder) - or in extracted/ as before
     if (!strcmp(root, "extracted") && access("extracted/exefs/main", 0) != 0 && access("exefs/main", 0) == 0) root = ".";
     if (!game_version_of(root) && !skip_launcher && !getenv("LARECOMP_FORCE_LAUNCHER") && gamebuild_available()) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "DKCR Recomp",
-                                 "Put your own Donkey Kong Country Returns HD game files next to dkcrrecomp.exe:\n"
-                                 "the exefs and romfs folders. Then start DKCR Recomp again.", NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "LM2 Recomp",
+                                 "Put your own Donkey Kong Country Returns HD game files next to lm2recomp.exe:\n"
+                                 "the exefs and romfs folders. Then start LM2 Recomp again.", NULL);
         return 0;
     }
     if (game_version_of(root) && !gamelib_present(root) && gamebuild_available()) first_start_build(root);
@@ -452,10 +486,10 @@ int main(int argc, char **argv) {
     // turns DKCR's away, so with DKCR's files already in the game folder it is passed over and the game starts - a
     // double-click on the exe plays. LARECOMP_FORCE_LAUNCHER=1 still shows it.
     const GameVersion *gv = game_version_of(root);
-    bool dkcr_files = gv && !strcmp(gv->key, "dkcr") && !getenv("LARECOMP_FORCE_LAUNCHER");
-    if (dkcr_files) skip_launcher = true;
+    bool lm2_files = gv && !strcmp(gv->key, "lm2hd") && !getenv("LARECOMP_FORCE_LAUNCHER");
+    if (lm2_files) skip_launcher = true;
     for (bool title = !skip_launcher;;) {
-        if (title && dkcr_files) title = false;  // ("Title screen" in game: the game again, as above)
+        if (title && lm2_files) title = false;  // ("Title screen" in game: the game again, as above)
         if (title && no_launcher) {
             fprintf(stderr, "[main] LARECOMP_NO_LAUNCHER is set: not showing the start screen - exiting\n");
             exit(3);

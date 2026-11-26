@@ -79,8 +79,16 @@ SERVICE("sm:", sm_handler) {
 }
 
 // ------------------------------------------------------------------ message codec
+// A buffer address from a descriptor as a host address: a 32-bit game's (GUEST32) is in the window's first 4 GB.
+static uint64_t host_addr(uint64_t a) {
+#if GUEST32
+    return a ? GUEST_LO + (uint32_t)a : 0;
+#else
+    return a;
+#endif
+}
 static uint64_t buf_addr(const uint32_t *w) {
-    return w[1] | ((uint64_t)(w[2] >> 28) << 32) | ((uint64_t)((w[2] >> 2) & 7) << 36);
+    return host_addr(w[1] | ((uint64_t)(w[2] >> 28) << 32) | ((uint64_t)((w[2] >> 2) & 7) << 36));
 }
 
 int ipc_handle_request(Cpu *c, uint32_t handle) {
@@ -107,7 +115,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         for (int i = 0; i < req.nmove; i++) req.move_handles[i] = *p++;
     }
     for (int i = 0; i < nx; i++, p += 2) {
-        req.x[i].addr = p[1] | ((uint64_t)((p[0] >> 12) & 0xF) << 32) | ((uint64_t)((p[0] >> 6) & 0x7) << 36);
+        req.x[i].addr = host_addr(p[1] | ((uint64_t)((p[0] >> 12) & 0xF) << 32) | ((uint64_t)((p[0] >> 6) & 0x7) << 36));
         req.x[i].size = p[0] >> 16;
     }
     req.nx = nx;
@@ -128,7 +136,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         uint32_t *cdesc = raw + raw_words;
         int ncd = cflags == 2 ? 1 : (int)cflags - 2;
         for (int i = 0; i < ncd; i++) {
-            req.c[i].addr = cdesc[2 * i] | ((uint64_t)(cdesc[2 * i + 1] & 0xFFFF) << 32);
+            req.c[i].addr = host_addr(cdesc[2 * i] | ((uint64_t)(cdesc[2 * i + 1] & 0xFFFF) << 32));
             req.c[i].size = cdesc[2 * i + 1] >> 16;
         }
         req.nc = ncd;

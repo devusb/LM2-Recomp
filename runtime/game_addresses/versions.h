@@ -4,7 +4,7 @@
 // An X-macro list (no include guard): GA_VERSION(key, label, main build ID) and
 // GA_RELEASE(key, label, SHA-256 of exefs/main.npdm).
 //
-// Donkey Kong Country Returns HD. Its main build ID is 16 bytes, zero-filled to the field's 20.
+// Luigi's Mansion 2 HD (a 32-bit game: tools/lifter32.py).
 // (The Link's Awakening tables, patches_v1_0_*.h and runtime_v1_0_*.h, are no longer used.)
 
-GA_VERSION(dkcr, "DKCR HD", "991ECCF3339153E469F15936FAC59C5200000000")
+GA_VERSION(lm2hd, "LM2 HD", "A71EC0B9FF4F54CB41A5DE4CF7472D899EDCC561")

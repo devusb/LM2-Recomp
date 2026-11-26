@@ -1,4 +1,4 @@
-# DKCR Recomp
+# LM2 Recomp
 
 > [!IMPORTANT]
 > **This project was made almost entirely with AI.** Nearly all of the code, reverse engineering and documentation
@@ -6,7 +6,7 @@
 > this for myself as a fan of the game, and sharing it is a courtesy. If you don't trust code written by AI, that is
 > your right; you can simply ignore this project. As with anything on the internet, you run it at your own discretion.
 
-**DKCR Recomp** is a static recompilation of *Donkey Kong Country Returns HD* (Nintendo Switch, 2025) into a native
+**LM2 Recomp** is a static recompilation of *Donkey Kong Country Returns HD* (Nintendo Switch, 2025) into a native
 Windows application. The game's code is translated ahead of time into native code, built on your own machine from
 your own game files, and runs with its graphics on Vulkan.
 
@@ -43,18 +43,18 @@ Known issues:
    folder (or pass `GAME=<folder>` to `make gen`).
 3. From an MSYS2 UCRT64 shell (or Git Bash with `export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"`):
    `make gen` (recompiles the game's code from your files into `generated/`), then `make -j`.
-4. `tools/windows_play_folder.sh <your game files folder>` puts together a **DKCR Recomp** folder beside the
-   repository: `dkcrrecomp.exe`, the game code and every DLL it needs, with links to your game files. Double-click
-   `dkcrrecomp.exe` to play. Run the script again after each build; your saves and settings stay in that folder.
+4. `tools/windows_play_folder.sh <your game files folder>` puts together a **LM2 Recomp** folder beside the
+   repository: `lm2recomp.exe`, the game code and every DLL it needs, with links to your game files. Double-click
+   `lm2recomp.exe` to play. Run the script again after each build; your saves and settings stay in that folder.
 
 More detail: [docs/BUILD-windows.md](docs/BUILD-windows.md).
 
-Where files live: everything (saves, settings in `dkcrrecomp.ini`, the shader cache) is in the **DKCR Recomp** folder,
-next to `dkcrrecomp.exe`. For a bug report, attach `dkcrrecomp.log` from that folder.
+Where files live: everything (saves, settings in `lm2recomp.ini`, the shader cache) is in the **LM2 Recomp** folder,
+next to `lm2recomp.exe`. For a bug report, attach `lm2recomp.log` from that folder.
 
 ## Credits
 
-**LAS Recomp** - DKCR Recomp is built on [LAS Recomp](https://github.com/peiikai/LASRecomp) by **Peiikai**, the
+**LAS Recomp** - LM2 Recomp is built on [LAS Recomp](https://github.com/peiikai/LASRecomp) by **Peiikai**, the
 static recompilation of *The Legend of Zelda: Link's Awakening* for Switch: its recompiler, its Switch host and its
 NVN graphics on Metal and Vulkan are what this project adapts to *Donkey Kong Country Returns HD*. Huge thanks to
 Peiikai and LAS Recomp's contributors, listed here as in LAS Recomp's own credits.
@@ -166,13 +166,13 @@ none of their files are used):
 
 ## Legal
 
-DKCR Recomp is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Donkey Kong* and
+LM2 Recomp is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Donkey Kong* and
 *Donkey Kong Country Returns* are trademarks of Nintendo. No game files, game code, assets or fonts are included - not in
 this repository and not in any release. You must provide your own legally obtained copy of the game files to play.
 
 ## License
 
-DKCR Recomp's own code, and the LAS Recomp code it is built on (the recompiler tools, the runtime), is open source
+LM2 Recomp's own code, and the LAS Recomp code it is built on (the recompiler tools, the runtime), is open source
 under the [MIT License](LICENSE). Third-party components keep their own licenses: LAS-Randomizer (MIT), ported audio renderer code (MIT, see `third_party/`), Dear ImGui (MIT),
 Vulkan Memory Allocator (MIT), SMAA (MIT), AMD FSR 1 (MIT), the Baloo 2 and BIZ UDPGothic fonts (SIL OFL 1.1), the DejaVu Sans font (Bitstream Vera / DejaVu license), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically, and statically in the iOS app), the
 Zig compiler (MIT; its LLVM / Clang / LLD: Apache 2.0 with LLVM exceptions; its C library headers keep their own
@@ -184,7 +184,7 @@ processes, so it embeds CPython and the seed generator's packages - oead, evfl a
 quicktex (LGPL 3), Pillow, PyYAML, appdirs - and links SDL 3 and FFmpeg (LGPL 2.1+) statically; the app's `LICENSES/`
 folder carries each one's licence text, its sources are this repository plus the versions in the table (the LGPL
 libraries can be relinked: `make deps-ios` builds them from source, `make ipa` the app), and the game code library it
-embeds is built from the player's own game files and never shared. The license covers DKCR Recomp's code only - it grants
+embeds is built from the player's own game files and never shared. The license covers LM2 Recomp's code only - it grants
 nothing for Nintendo's game, which you must supply yourself.
 
 ### Source code of bundled third-party components

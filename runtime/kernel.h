@@ -5,7 +5,7 @@
 #include "rt.h"
 
 #define STACK_BASE GUEST_STACK_BASE  // (runtime/rt.h, with the rest of the layout)
-#define STACK_SIZE 0x0040000000ull
+#define STACK_SIZE (GUEST32 ? 0x0010000000ull : 0x0040000000ull)
 _Static_assert(SETHEAP_OFF >= GUEST_STACK_OFF + STACK_SIZE || SETHEAP_OFF + SETHEAP_SIZE <= GUEST_STACK_OFF,
                "the stacks run into the SetHeapSize heap");
 _Static_assert(GUEST_STACK_OFF + STACK_SIZE <= GUEST_SIZE, "the stacks run past the window's end");

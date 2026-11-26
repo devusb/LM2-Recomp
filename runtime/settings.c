@@ -21,19 +21,19 @@
 
 #define SETTINGS_FILE settings_file()
 
-// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's dkcrrecomp.ini). A data folder
-// from before the rename has larecomp.ini: it becomes dkcrrecomp.ini the first time the settings are read.
+// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's lm2recomp.ini). A data folder
+// from before the rename has larecomp.ini: it becomes lm2recomp.ini the first time the settings are read.
 static const char *settings_file(void) {
     const char *e = getenv("LARECOMP_SETTINGS");
     if (e && *e) return e;
     static bool moved;
     if (!moved) {
         moved = true;
-        FILE *f = fopen("dkcrrecomp.ini", "r");
+        FILE *f = fopen("lm2recomp.ini", "r");
         if (f) fclose(f);
-        else rename("larecomp.ini", "dkcrrecomp.ini");
+        else rename("larecomp.ini", "lm2recomp.ini");
     }
-    return "dkcrrecomp.ini";
+    return "lm2recomp.ini";
 }
 
 const char *const g_screen_filters[N_SCREEN_FILTERS] = {LN("Off"), LN("Game Boy"), LN("Game Boy Color"),
@@ -377,7 +377,7 @@ void settings_save(void) {
     FILE *f = fopen(SETTINGS_FILE, "w");
     if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
 #endif
-    fprintf(f, "# DKCR Recomp settings (edited from the in-game menu: F1, Esc, or Minus+Plus on a controller)\n");
+    fprintf(f, "# LM2 Recomp settings (edited from the in-game menu: F1, Esc, or Minus+Plus on a controller)\n");
     fprintf(f, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
     fprintf(f, "fullscreen = %d\n", g_settings.fullscreen);
     fprintf(f, "volume = %.2f\n", g_settings.volume);

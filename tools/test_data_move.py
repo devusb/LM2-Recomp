@@ -28,7 +28,7 @@ extra = {'macos': ['-framework', 'CoreFoundation'], 'linux': ['-pthread', '-ldl'
          'windows': ['-D_FILE_OFFSET_BITS=64', '-D_POSIX_THREAD_SAFE_FUNCTIONS', '-D_CRT_RAND_S',
                      '-DWIN32_LEAN_AND_MEAN', '-DNOMINMAX', '-lwinmm', '-lole32', '-lshell32', '-lcomdlg32', '-luuid', '-ladvapi32']}[plat]
 NOTES = ('.lasrecomp_move_to', '.lasrecomp_move_from', '.lasrecomp_incomplete')
-ENTRIES = ('save', 'rando', 'dkcrrecomp.ini', 'fonts', 'cache', 'extracted')
+ENTRIES = ('save', 'rando', 'lm2recomp.ini', 'fonts', 'cache', 'extracted')
 
 
 def populate(d: Path):
@@ -40,7 +40,7 @@ def populate(d: Path):
     put('save/slot0/zelda.sav', 300_000)
     put('rando/My Seed/settings.json', 2_000)
     put('rando/My Seed/save/slot0/zelda.sav', 300_000)
-    put('dkcrrecomp.ini', 1_500)
+    put('lm2recomp.ini', 1_500)
     put('fonts/nintendo_udsg-r_std_003.bfttf', 50_000)
     put('cache/shaders.bin', 3_000_000)
     for i in range(24):
@@ -122,15 +122,15 @@ with tempfile.TemporaryDirectory() as directory:
     t = run('target', home / 'save')
     assert t['REFUSE'] == 'That folder is inside the data folder.', t
     t = run('target', S / 'misc')
-    assert Path(t['PATH']) == S / 'misc' / 'DKCR Recomp' and not t['REFUSE'] and t['HAS_DATA'] == '0', t
+    assert Path(t['PATH']) == S / 'misc' / 'LM2 Recomp' and not t['REFUSE'] and t['HAS_DATA'] == '0', t
     t = run('target', S / 'empty')
     assert Path(t['PATH']) == S / 'empty' and not t['REFUSE'] and int(t['BYTES']) > 10_000_000, t
     (S / 'logs').mkdir()  # (only LAS Recomp's own logs - a start there before: counts as empty)
-    (S / 'logs/dkcrrecomp.log').write_text('log')
-    (S / 'logs/dkcrrecomp-backup-20261110-120000-1.log').write_text('log')
+    (S / 'logs/lm2recomp.log').write_text('log')
+    (S / 'logs/lm2recomp-backup-20261110-120000-1.log').write_text('log')
     t = run('target', S / 'logs')
     assert Path(t['PATH']) == S / 'logs' and not t['REFUSE'], t
-    print('target: the folder itself when empty (or holding only our logs), a "DKCR Recomp" folder in a full one; the '
+    print('target: the folder itself when empty (or holding only our logs), a "LM2 Recomp" folder in a full one; the '
           'data folder and folders in it refused')
     # #736: a folder holding another program's file or folder that has one of our names is not LAS Recomp data
     for name in ('cache', 'fonts', 'save', 'rando', 'extracted', 'gamecontrollerdb.txt'):
@@ -145,9 +145,9 @@ with tempfile.TemporaryDirectory() as directory:
                 (pick / name).mkdir()
                 (pick / name / 'theirs.db').write_text('theirs')
             t = run('target', pick)
-            assert Path(t['PATH']) == pick / 'DKCR Recomp' and t['HAS_DATA'] == '0' and not t['REFUSE'], (name, alone, t)
-    pick = S / 'other_in_ours'  # (a "DKCR Recomp" folder holding another program's cache/: not used, not merged into)
-    (pick / 'DKCR Recomp/cache').mkdir(parents=True)
+            assert Path(t['PATH']) == pick / 'LM2 Recomp' and t['HAS_DATA'] == '0' and not t['REFUSE'], (name, alone, t)
+    pick = S / 'other_in_ours'  # (a "LM2 Recomp" folder holding another program's cache/: not used, not merged into)
+    (pick / 'LM2 Recomp/cache').mkdir(parents=True)
     (pick / 'my_document.txt').write_text('mine')
     t = run('target', pick)
     assert t['REFUSE'] == 'Choose an empty folder.', t
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as directory:
             else:
                 (d / e).mkdir()
         return d
-    for name, entries in (('copy', None), ('ini', ['dkcrrecomp.ini']), ('save_rando', ['save', 'rando', 'cache']),
+    for name, entries in (('copy', None), ('ini', ['lm2recomp.ini']), ('save_rando', ['save', 'rando', 'cache']),
                           ('save_extracted', ['save', 'extracted']), ('move_note', ['.lasrecomp_move_to'])):
         if entries is None:
             d = S / 'data_copy'
@@ -207,7 +207,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     other = os.environ.get('LARECOMP_TEST_OTHER_FS')
     if other:
-        dst = Path(other) / f'dkcrrecomp-move-test-{os.getpid()}'
+        dst = Path(other) / f'lm2recomp-move-test-{os.getpid()}'
         run('move', dst, 0, stall=True)
         check_in(home, 'other drive: cut off while copying')
         assert ours_left(dst) == []
@@ -235,7 +235,7 @@ with tempfile.TemporaryDirectory() as directory:
     check_in(home, 'switched back')
     print('start fresh: the old data stays; back to it as it is; never moved into a folder with data')
 
-    # #736: a folder with another program's cache/ gets a "DKCR Recomp" folder; moves there and back leave that cache/
+    # #736: a folder with another program's cache/ gets a "LM2 Recomp" folder; moves there and back leave that cache/
     games = S / 'Games'
     (games / 'otherapp').mkdir(parents=True)
     (games / 'otherapp/readme.txt').write_text('theirs')
@@ -244,16 +244,16 @@ with tempfile.TemporaryDirectory() as directory:
     (games / 'cache/otherapp.db').write_text('theirs')
     theirs = sorted(p.relative_to(games).as_posix() for p in games.rglob('*'))
     t = run('target', games)
-    assert Path(t['PATH']) == games / 'DKCR Recomp' and t['HAS_DATA'] == '0' and not t['REFUSE'], t
+    assert Path(t['PATH']) == games / 'LM2 Recomp' and t['HAS_DATA'] == '0' and not t['REFUSE'], t
     r = run('move', games)  # (the folder itself, never offered: refused, not merged into)
     assert r['MOVE'] == 'failed Choose an empty folder.', r
     r = run('move', t['PATH'])
     assert r['MOVE'].startswith('ok'), r
-    check_in(games / 'DKCR Recomp', 'moved into a "DKCR Recomp" folder')
+    check_in(games / 'LM2 Recomp', 'moved into a "LM2 Recomp" folder')
     r = run('move', home)
     assert r['MOVE'].startswith('ok'), r
-    check_in(home, 'moved back from a "DKCR Recomp" folder')
+    check_in(home, 'moved back from a "LM2 Recomp" folder')
     left = sorted(p.relative_to(games).as_posix() for p in games.rglob('*'))
     assert left == theirs, left
-    print('move: a folder holding another program\'s cache/ gets a "DKCR Recomp" folder; its things stay where they are')
+    print('move: a folder holding another program\'s cache/ gets a "LM2 Recomp" folder; its things stay where they are')
     print(f'{plat}: data folder moves never lose data')

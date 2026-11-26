@@ -1158,15 +1158,25 @@ void output_scale_log(unsigned long long frame, double dw, double dh, const OutS
     psx = o->sx, psy = o->sy, pdw = dw, pdh = dh;
 }
 
+// The game's own frame size: what a render scale of 1 draws. DKCR and LAS draw for the Switch's 1920x1080 screen; LM2 HD
+// (GUEST32) draws 1280x720 - with 1080p as the base, a 1280x720 window got a 0.667 render scale and the picture filled
+// the corner of its window texture.
+#if GUEST32
+#define GAME_W 1280.0
+#define GAME_H 720.0
+#else
+#define GAME_W 1920.0
+#define GAME_H 1080.0
+#endif
 void output_scale(double dw, double dh, bool reshape_allowed, double now, double game_ms, double win_ms, OutScale *o) {
-    double fit = fmin(dw / 1920.0, dh / 1080.0);
+    double fit = fmin(dw / GAME_W, dh / GAME_H);
     static double forced = -1, wide_test = -1;
     if (forced < 0) forced = getenv("LARECOMP_SCALE") ? atof(getenv("LARECOMP_SCALE")) : 0;
     if (wide_test < 0) wide_test = getenv("LARECOMP_WIDE_TEST") ? atof(getenv("LARECOMP_WIDE_TEST")) : 0;
     double shape = wide_test > 0 ? wide_test : (dw / dh) / (16.0 / 9.0);
     bool reshape = reshape_allowed && fabs(shape - 1.0) > 0.005;
     if (!reshape) shape = 1.0;
-    // render height in units of the Switch's 1080 lines
+    // render height in units of the game's own lines (GAME_H)
     double h, dyn = 1.0;
     int mode = g_settings.dyn_res ? RES_DYNAMIC : g_settings.res_mode;  // (Dynamic: up to the display, the setting aside)
     if (mode != RES_DYNAMIC) g_dyn_active = false;
@@ -1182,11 +1192,11 @@ void output_scale(double dw, double dh, bool reshape_allowed, double now, double
     }
     p_mode = mode, p_ups = g_settings.upscaler, p_aa = g_settings.antialias, p_fps = settings_fps_target();
     if (forced > 0) h = forced;
-    else if (mode >= 1 && mode <= 8) h = mode == 1 && g_gpu_integrated ? 720 / 1080.0 : mode;
+    else if (mode >= 1 && mode <= 8) h = mode == 1 && g_gpu_integrated ? 720 / GAME_H : mode;
     else if (mode == RES_P720 || mode == RES_P1080 || mode == RES_P1440)  // (that many lines; wider with the window)
-        h = (mode == RES_P720 ? 720 : mode == RES_P1080 ? 1080 : 1440) / 1080.0;
+        h = (mode == RES_P720 ? 720 : mode == RES_P1080 ? 1080 : 1440) / GAME_H;
     else {
-        h = reshape ? dh / 1080.0 : fit;  // Match display
+        h = reshape ? dh / GAME_H : fit;  // Match display
         if (mode == RES_DYNAMIC) {
             static double pinned = -1;
             if (pinned < 0) pinned = getenv("LARECOMP_DYN_TEST") ? atof(getenv("LARECOMP_DYN_TEST")) : 0;
@@ -1200,17 +1210,17 @@ void output_scale(double dw, double dh, bool reshape_allowed, double now, double
     }
     h = fmax(h, 0.1);  // (.25x of a small window)
     double ax = h * shape, ay = h;
-    double cap = fmin(MAX_TEX / (1920.0 * ax), MAX_TEX / (1080.0 * ay));
+    double cap = fmin(MAX_TEX / (GAME_W * ax), MAX_TEX / (GAME_H * ay));
     if (cap < 1.0) { ax *= cap; ay *= cap; }
     o->ax = ax; o->ay = ay;
     o->sx = ax * dyn; o->sy = ay * dyn; o->shape = shape;
-    g_render_w = (int)lround(1920.0 * o->sx), g_render_h = (int)lround(1080.0 * o->sy);
+    g_render_w = (int)lround(GAME_W * o->sx), g_render_h = (int)lround(GAME_H * o->sy);
     // where the image goes in the window: fills it when reshaped, else a fitted 16:9 box
     if (reshape) { o->vw = dw; o->vh = dh; }
-    else { o->vw = 1920.0 * fit; o->vh = 1080.0 * fit; }
+    else { o->vw = GAME_W * fit; o->vh = GAME_H * fit; }
     if (wide_test > 0) {
-        double f2 = fmin(dw / (1920.0 * wide_test), dh / 1080.0);
-        o->vw = 1920.0 * wide_test * f2; o->vh = 1080.0 * f2;
+        double f2 = fmin(dw / (GAME_W * wide_test), dh / GAME_H);
+        o->vw = GAME_W * wide_test * f2; o->vh = GAME_H * f2;
     }
     o->vx = (dw - o->vw) / 2; o->vy = (dh - o->vh) / 2;
 }
