@@ -477,7 +477,7 @@ int main(int argc, char **argv) {
     if (!strcmp(root, "extracted") && access("extracted/exefs/main", 0) != 0 && access("exefs/main", 0) == 0) root = ".";
     if (!game_version_of(root) && !skip_launcher && !getenv("LARECOMP_FORCE_LAUNCHER") && gamebuild_available()) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "LM2 Recomp",
-                                 "Put your own Donkey Kong Country Returns HD game files next to lm2recomp.exe:\n"
+                                 "Put your own Luigi's Mansion 2 HD game files next to lm2recomp.exe:\n"
                                  "the exefs and romfs folders. Then start LM2 Recomp again.", NULL);
         return 0;
     }
