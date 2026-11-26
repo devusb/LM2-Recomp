@@ -956,6 +956,37 @@ HLE_FUNC32("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_
     info[1] = side < 0 ? 0 : (uint32_t)side + 1;  // None=0, Left=1, Right=2
 }
 
+// Motion sensors. LM2 HD reads one sample per controller every frame in its pad poll (main+0x6bbeb0: shake detection
+// for a Joy-Con pair; main+0x6bbfd4: a gravity filter for every controller). The SDK's own GetSixAxisSensorStates read
+// our empty hid shared memory and handed back all zeros (no gravity, a zero direction matrix). A controller held still
+// and level instead: no rotation, gravity down, identity direction. (SixAxisSensorState, 0x60 bytes in both ABIs: deltaTime, samplingNumber, acceleration
+// 0x10, angularVelocity 0x1c, angle 0x28, direction 0x34 (3x3), attributes 0x58.)
+HLE_FUNC32("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", hid_sixaxis_handles) {
+    uint32_t *out = (uint32_t *)GPTR(0);
+    int n = (int)GARG(1) < 1 ? (int)GARG(1) : 1;
+    uint32_t id = *(uint32_t *)GPTR(2);
+    for (int i = 0; i < n; i++) out[i] = 3u | ((id & 0xFF) << 8) | ((uint32_t)i << 16);
+    GRET(n);
+}
+HLE_FUNC32("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE", hid_sixaxis_states) {
+    uint8_t *s = (uint8_t *)GPTR(0);
+    int n = (int)GARG(1);
+    if (n <= 0) { GRET(0); return; }
+    static int64_t sample;
+    memset(s, 0, 0x60);
+    *(int64_t *)s = 5000000;  // (5 ms between samples)
+    *(int64_t *)(s + 8) = ++sample;
+    float *f = (float *)(s + 0x10);
+    f[2] = -1.0f;                            // acceleration: 1 g down
+    f[9] = f[13] = f[17] = 1.0f;             // direction: identity (0x34, 0x44, 0x54)
+    *(uint32_t *)(s + 0x58) = 1;             // IsConnected
+    GRET(1);
+}
+HLE_FUNC32("_ZN2nn3hid18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", hid_sixaxis_start) { (void)c; }
+HLE_FUNC32("_ZN2nn3hid17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", hid_sixaxis_stop) { (void)c; }
+HLE_FUNC32("_ZN2nn3hid25EnableSixAxisSensorFusionERKNS0_19SixAxisSensorHandleEb", hid_sixaxis_fusion) { (void)c; }
+HLE_FUNC32("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE", hid_sixaxis_drift) { (void)c; }
+
 // nn::hid::ShowControllerSupport: the system's "connect controllers" applet, which the SDK starts and then waits on.
 // The host's controllers are already connected: done at once, with success (LM2 HD calls it at startup).
 HLE_FUNC32("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", hid_show_controller_support) { GRET(0); }
