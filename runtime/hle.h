@@ -37,6 +37,15 @@ typedef struct { const char *name; HostFn fn; int abi32; } HleImplEntry;
     __attribute__((used, section(HLE_SECTION))) static const HleImplEntry                   \
         HLE_CAT(hle_entry_, __LINE__) = {sym, fn, 1}
 
+// The host function registered for a name, whichever ABI it reads (runtime/dispatch.c).
+HostFn hle_lookup_impl_any(const char *name);
+#if GUEST32
+// A host function written for AArch64 arguments, bound for a 32-bit game by its signature (runtime/dispatch.c).
+uint64_t hle_register32(const char *name, HostFn fn, const char *sig);
+// A 32-bit name in runtime/hle/hle_sig32.h: its signature, and the host function's name in *impl (NULL: none).
+const char *hle_sig32_lookup(const char *name, const char **impl);
+#endif
+
 // Arguments and results of a host function for either guest ABI. AArch64: x0-x7. AArch32 (GUEST32, AAPCS): r0-r3,
 // then the stack (4-byte slots from sp); pointers are 32-bit guest addresses (rt.h: host = GUEST_LO + address).
 // (Only 32-bit-or-smaller arguments here: a 64-bit one takes an aligned register pair in AArch32.)

@@ -125,6 +125,16 @@ SIGS = {
     'CommandBufferSetTiledCacheAction': 'v:pi', 'CommandBufferSetTiledCacheTileSize': 'v:pii',
     'CommandBufferSetViewport': 'v:piiii', 'CommandBufferSetViewports': 'v:piip',
     'CommandBufferSetViewportSwizzles': 'v:piip', 'CommandBufferUpdateUniformBuffer': 'v:pliiip',
+    # (runtime/nvn/cmdbuf.c's PLAIN(...) ones: recorded as they come, decoded by the backend)
+    'CommandBufferBarrier': 'v:pi', 'CommandBufferClearBuffer': 'v:plii', 'CommandBufferClearDepthStencil': 'v:pfiii',
+    'CommandBufferCopyBufferToBuffer': 'v:pllii', 'CommandBufferDispatchCompute': 'v:piii',
+    'CommandBufferDispatchComputeIndirect': 'v:pl', 'CommandBufferDrawArraysIndirect': 'v:pil',
+    'CommandBufferDrawElementsIndirect': 'v:piill', 'CommandBufferReportCounter': 'v:pil',
+    'CommandBufferSetAlphaRef': 'v:pf', 'CommandBufferSetDepthBounds': 'v:piff', 'CommandBufferSetLineWidth': 'v:pf',
+    'CommandBufferSetPointSize': 'v:pf', 'CommandBufferSetPolygonOffsetClamp': 'v:pfff',
+    'CommandBufferSetPrimitiveRestart': 'v:pii', 'CommandBufferSetRenderEnable': 'v:pi',
+    'CommandBufferSetSampleMask': 'v:pi', 'CommandBufferSignalEvent': 'v:ppiii', 'CommandBufferWaitEvent': 'v:ppii',
+    'CommandBufferWaitSync': 'v:pp',
     # device
     'DeviceBuilderSetDefaults': 'v:p', 'DeviceBuilderSetFlags': 'v:pi', 'DeviceBuilderGetFlags': 'i:p',
     'DeviceInitialize': 'i:pp', 'DeviceFinalize': 'v:p', 'DeviceSetDebugLabel': 'v:pp', 'DeviceGetInteger': 'v:pip',

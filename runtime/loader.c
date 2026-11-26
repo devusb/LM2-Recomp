@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rt.h"
+#include "hle.h"  // (rt.h; and the 32-bit host bindings: hle_register32)
 
 Module g_modules[4];
 int g_nmodules;
@@ -150,6 +150,13 @@ static uint64_t resolve(Module *m, uint32_t symidx) {
     if (s->shndx) return m->base + s->value;
     HostFn impl = hle_lookup_impl(name);
     if (impl) return hle_register(name, impl);  // host implementation wins over the guest SDK's
+#if GUEST32
+    {   // (an AArch64 host function bound by its signature: runtime/hle/hle_sig32.h)
+        const char *impl_name, *sig = hle_sig32_lookup(name, &impl_name);
+        HostFn fn = sig ? hle_lookup_impl_any(impl_name) : NULL;
+        if (fn) return hle_register32(name, fn, sig);
+    }
+#endif
     uint64_t a = loader_find_symbol(name);
     if (a) return a;
     if ((s->info >> 4) == 2) return 0;  // weak undefined

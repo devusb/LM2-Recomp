@@ -59,6 +59,86 @@ HostFn hle_lookup_impl_any(const char *name) {
 
 static void hle_unimplemented(Cpu *c);
 
+#if GUEST32
+// A host function written for AArch64 arguments, called by a 32-bit game: bound through hle_register32 with its
+// signature ("ret:params" - p pointer, i 32-bit integer, l 64-bit integer, f float, v void; tools/nvn_sig32.py has
+// the details). hle_call32 finds the function and signature by the HLE slot in c->pc, moves the AArch32 arguments
+// (AAPCS hard-float: r0-r3 then the stack, a 64-bit value in an aligned register pair or 8-aligned stack slot,
+// floats in s0-s15) into x0-x7 / v0-v7 (pointers widened to host addresses), calls it, and puts the result back
+// where AArch32 returns it (r0, r0:r1, s0) - every other register as the caller left it.
+static struct { HostFn fn; const char *sig; } hle32[MAX_HLE];
+
+static void hle_call32(Cpu *c) {
+    uint64_t pc = c->pc | GUEST_LO;
+    unsigned slot = (unsigned)((pc - HLE_BASE) / 16);
+    const char *sig = hle32[slot].sig;
+    uint64_t r[16];
+    __uint128_t v[8];
+    memcpy(r, c->x, sizeof r);
+    memcpy(v, c->v, sizeof v);
+    uint64_t x[8] = {0};
+    float f[8] = {0};
+    int nx = 0, nf = 0, ncrn = 0;
+    uint32_t sp = (uint32_t)r[13], nsaa = 0;
+    const float *s32 = (const float *)c->v;  // (s0-s15)
+    for (const char *k = sig + 2; *k && nx < 8; k++) {
+        uint64_t a;
+        if (*k == 'f') { if (nf < 8) f[nf] = s32[nf]; nf++; continue; }
+        if (*k == 'l') {
+            ncrn += ncrn & 1;
+            if (ncrn <= 2) { a = (uint32_t)r[ncrn] | (uint64_t)(uint32_t)r[ncrn + 1] << 32; ncrn += 2; }
+            else {
+                ncrn = 4;
+                nsaa = (nsaa + 7) & ~7u;
+                a = *(uint64_t *)(uintptr_t)(GUEST_LO + sp + nsaa);
+                nsaa += 8;
+            }
+        } else if (ncrn < 4) {
+            a = (uint32_t)r[ncrn++];
+        } else {
+            a = *(uint32_t *)(uintptr_t)(GUEST_LO + sp + nsaa);
+            nsaa += 4;
+        }
+        x[nx++] = *k == 'p' && a ? GUEST_LO + (uint32_t)a : a;
+    }
+    memcpy(c->x, x, sizeof x);
+    for (int i = 0; i < 8; i++) c->v[i] = 0;
+    for (int i = 0; i < nf && i < 8; i++) memcpy(&c->v[i], &f[i], 4);
+    c->x[GUEST_LR] = r[GUEST_LR];  // (for logs that name the caller)
+    hle32[slot].fn(c);
+    uint64_t res = c->x[0];
+    float fres;
+    memcpy(&fres, &c->v[0], 4);
+    memcpy(c->x, r, sizeof r);
+    memcpy(c->v, v, sizeof v);
+    switch (sig[0]) {
+    case 'l': c->x[0] = (uint32_t)res; c->x[1] = res >> 32; break;
+    case 'f': memcpy(&c->v[0], &fres, 4); break;
+    case 'v': break;
+    default: c->x[0] = (uint32_t)res; break;  // (i, and p: a host address's low half is the game's)
+    }
+}
+
+uint64_t hle_register32(const char *name, HostFn fn, const char *sig) {
+    uint64_t a = hle_register(name, fn ? hle_call32 : NULL);
+    unsigned slot = (unsigned)((a - HLE_BASE) / 16);
+    hle32[slot].fn = fn;
+    hle32[slot].sig = sig;
+    return a;
+}
+
+// 32-bit names bound to AArch64 host functions by signature (runtime/hle/hle_sig32.h): {32-bit name, the host
+// function's name, signature}, sorted by the first.
+#include "hle/hle_sig32.h"
+static int sig32_cmp(const void *k, const void *e) { return strcmp((const char *)k, *(const char *const *)e); }
+const char *hle_sig32_lookup(const char *name, const char **impl) {
+    const char *const *e = bsearch(name, hle_sig32, sizeof hle_sig32 / sizeof *hle_sig32, sizeof *hle_sig32, sig32_cmp);
+    if (!e) return NULL;
+    *impl = e[1];
+    return e[2];
+}
+#endif
+
 uint64_t hle_register(const char *name, HostFn fn) {
     for (int i = 0; i < hle_count; i++)
         if (!strcmp(hle_slots[i].name, name)) return HLE_BASE + 16ull * i;

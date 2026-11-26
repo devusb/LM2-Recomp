@@ -1044,6 +1044,63 @@ static void emit_tex(Ctx *c, uint64_t w, bool bindless) {
     write_tex_result(c, slot, call, mask, d, RZ, false, false);
 }
 
+// TLD4 (texture gather: one channel of the four texels a bilinear lookup would read). LM2 HD's boot screens use it.
+// Fields as TEX's (d, coordinates from a, extras from b, texture index 36-48, type 29-30 with the array bit 28, write
+// mask 31-34), plus the channel (56-57), the offset mode (54-55: 0 none, 1 one offset (AOFFI), 2 per-texel offsets
+// (PTP)) and depth compare (50). The extras in b: the offset first, then the depth reference.
+static void emit_tld4(Ctx *c, uint64_t w) {
+    int d = (int)bits(w, 0, 8), a = (int)bits(w, 8, 8), b = (int)bits(w, 20, 8);
+    uint32_t index = (uint32_t)bits(w, 36, 13);
+    int target = (int)bits(w, 29, 2), comp = (int)bits(w, 56, 2), offmode = (int)bits(w, 54, 2);
+    bool array = bits(w, 28, 1), dc = bits(w, 50, 1);
+    uint32_t mask = (uint32_t)bits(w, 31, 4);
+    if (offmode == 2) { fail(c, "tld4 with per-texel offsets (ptp)"); return; }
+    if (target == 0 || target == 2) { fail(c, "tld4 on a 1d / 3d texture"); return; }
+    int type = target == 1 ? (array ? TEXTYPE_2D_ARRAY : TEXTYPE_2D) : (array ? TEXTYPE_CUBE_ARRAY : TEXTYPE_CUBE);
+    bool cube = target == 3;
+    int ncoord = cube ? 3 : 2;
+    int slot = tex_slot(c, index, type, dc, array);
+    int ar = a, pr = b;
+    char layer[96] = "", co[3][40], off[96] = "", dref[48] = "";
+    if (array) { c->reg_used[a] = 1; ar = a + 1; }
+    for (int i = 0; i < ncoord; i++) { sprintf(co[i], "as_type<float>(r%d)", ar + i); c->reg_used[ar + i] = 1; }
+    if (offmode == 1) { c->reg_used[pr] = 1; sprintf(off, "int(r%d << 26) >> 26, int(r%d << 18) >> 26", pr, pr); pr++; }
+    if (dc) { c->reg_used[pr] = 1; sprintf(dref, "as_type<float>(r%d)", pr); pr++; }
+    char call[1200];
+    if (c->glsl) {
+        char xy[300], P[600];
+        snprintf(xy, sizeof xy, "vec2(%s, %s)", co[0], co[1]);
+        if (!cube && c->stage != STAGE_VERTEX) {
+            char u[400];
+            snprintf(u, sizeof u, "uvs(%s, rscale[%d])", xy, slot + 1);
+            strcpy(xy, u);
+            c->uses_rscale = true;
+        }
+        if (array) snprintf(layer, sizeof layer, "float(min(uint(r%d), uint(tsize%d(0).z) - 1u))", a, slot);
+        if (cube) snprintf(P, sizeof P, array ? "vec4(%s, %s, %s, %s)" : "vec3(%s, %s, %s)", co[0], co[1], co[2], layer);
+        else if (array) snprintf(P, sizeof P, "vec3(%s, %s)", xy, layer);
+        else snprintf(P, sizeof P, "%s", xy);
+        char tail[160];  // (shadow: the reference instead of the channel)
+        if (dc) snprintf(tail, sizeof tail, "%s", dref);
+        else snprintf(tail, sizeof tail, "%d", comp);
+        if (offmode == 1 && !cube) snprintf(call, sizeof call, "textureGatherOffset(t%d, %s, ivec2(%s), %s)", slot, P, off, tail);
+        else snprintf(call, sizeof call, "textureGather(t%d, %s, %s)", slot, P, tail);
+    } else {
+        char cexpr[400];
+        if (!cube && c->stage != STAGE_VERTEX) {
+            snprintf(cexpr, sizeof cexpr, "uvs(float2(%s, %s), rscale[%d])", co[0], co[1], slot + 1);
+            c->uses_rscale = true;
+        } else if (cube) snprintf(cexpr, sizeof cexpr, "float3(%s, %s, %s)", co[0], co[1], co[2]);
+        else snprintf(cexpr, sizeof cexpr, "float2(%s, %s)", co[0], co[1]);
+        if (array) snprintf(layer, sizeof layer, ", min(uint(r%d), t%d.get_array_size() - 1u)", a, slot);
+        char o[120] = "";
+        if (offmode == 1 && !cube) snprintf(o, sizeof o, ", int2(%s)", off);
+        if (dc) snprintf(call, sizeof call, "t%d.gather_compare(s%d, %s%s, %s%s)", slot, slot, cexpr, layer, dref, o);
+        else snprintf(call, sizeof call, "t%d.gather(s%d, %s%s%s, component::%c)", slot, slot, cexpr, layer, o, "xyzw"[comp]);
+    }
+    write_tex_result(c, slot, call, mask, d, RZ, false, false);
+}
+
 // ------------------------------------------------------------------ instruction translation
 // The game's light-culling compute shader (a 30x17 grid of 64-pixel tiles for the tiled lighting of interiors and
 // caves) turns a tile's pixel column into a view direction with the screen height alone: x = px * 2 / height -
@@ -1259,6 +1316,8 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         emit_tex(c, w, false);
     } else if (OPM(0xdeb8000000000000ull, 0xfff8000000000000ull)) {  // TEX.B (bindless)
         emit_tex(c, w, true);
+    } else if (OPM(0xc838000000000000ull, 0xfc38000000000000ull)) {  // TLD4 (gather)
+        emit_tld4(c, w);
     } else if (OPM(0xdf48000000000000ull, 0xfff8000000000000ull)) {  // TXQ
         uint32_t index = (uint32_t)bits(w, 36, 13);
         int qt = (int)bits(w, 22, 6);
