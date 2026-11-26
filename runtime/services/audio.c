@@ -104,6 +104,16 @@ static void audio_track_lock(bool on);
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// A game address from the audio services' structures (their fields are 64-bit on the wire): a 32-bit game's
+// (GUEST32) is in the window's first 4 GB - the host address is GUEST_LO + it.
+static uint64_t game_addr(uint64_t a) {
+#if GUEST32
+    return a ? GUEST_LO + (uint32_t)a : 0;
+#else
+    return a;
+#endif
+}
+
 // One sample of DSP ADPCM at absolute sample index s (frames of 8 bytes: header + 14 nibbles).
 static int16_t adpcm_next(const uint8_t *data, uint64_t size, uint32_t s, const int16_t *coefs, ChanState *cs) {
     uint32_t frame = s / 14, n = s % 14;
@@ -727,6 +737,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
     memcpy(&v->volume, p + 32, 4);
     memcpy(&v->wb_count, p + 60, 4);
     memcpy(&v->ds_addr, p + 72, 8);
+    v->ds_addr = game_addr(v->ds_addr);
     memcpy(&v->mix_id, p + 88, 4);
     memcpy(&v->splitter_id, p + 92, 4);
     memcpy(v->chan_ids, p + 320, 24);
@@ -761,6 +772,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
         if (!cs0->valid[i] && wb->sent) wb->addr = 0;
         if (!w[26]) {  // !SentToServer: a new buffer for the DSP
             memcpy(&wb->addr, w, 8);
+            wb->addr = game_addr(wb->addr);
             memcpy(&wb->size, w + 8, 8);
             memcpy(&wb->start, w + 16, 4);
             memcpy(&wb->end, w + 20, 4);
@@ -768,6 +780,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
             wb->eos = w[25];
             memcpy(&wb->loop_count, w + 28, 4);
             memcpy(&wb->ctx, w + 32, 8);
+            wb->ctx = game_addr(wb->ctx);
             memcpy(&wb->loop_start, w + 48, 4);
             memcpy(&wb->loop_end, w + 52, 4);
             if ((r->revision >> 24) - '0' < 8) {  // WaveBuffer version 1: loop forever over [start, end)
@@ -1234,7 +1247,7 @@ static void audio_out(Service *s, IpcReq *req, IpcResp *resp) {
                 ((unsigned long long *)(uintptr_t)b->addr)[3], ((unsigned long long *)(uintptr_t)b->addr)[4]);
         pthread_mutex_lock(&a->lock);
         // AudioOutBuffer {next, samples, capacity, size, offset}
-        uint64_t data = b && b->size >= 0x28 ? ((uint64_t *)(uintptr_t)b->addr)[1] + ((uint64_t *)(uintptr_t)b->addr)[4] : 0;
+        uint64_t data = b && b->size >= 0x28 ? game_addr(((uint64_t *)(uintptr_t)b->addr)[1]) + ((uint64_t *)(uintptr_t)b->addr)[4] : 0;
         if (a->queued < 64) {
             a->tags[a->queued] = tag;
             a->sizes[a->queued] = size ? size : 4096;
