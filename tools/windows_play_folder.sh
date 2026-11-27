@@ -16,10 +16,11 @@ OUT=${2:-../LM2 Recomp}
 
 make -j"$(nproc)" B=build/win-play RELEASE=1 build/win-play/lm2recomp.exe
 mkdir -p "$OUT"
-cp build/win-play/lm2recomp.exe "$OUT/vacuum.exe"
-cp build/lm2game.dll build/lm2game.dll.id "$OUT/"
-# (the exe was lm2recomp.exe before: the old copy goes, unless it is running)
-rm -f "$OUT/lm2recomp.exe" "$OUT/Play LM2 Recomp (text flicker test).bat" 2>/dev/null || true
+cp build/win-play/lm2recomp.exe build/lm2game.dll build/lm2game.dll.id "$OUT/"
+# vacuum.exe: a launcher with the icon that starts lm2recomp.exe (the game code links to the exe by that name)
+windres -I docs/icon -i runtime/platform/windows.rc -o build/win-play/vacuum_rc.o
+clang -O2 -mwindows -o "$OUT/vacuum.exe" tools/vacuum_launcher.c build/win-play/vacuum_rc.o
+rm -f "$OUT/Play LM2 Recomp (text flicker test).bat"
 printf '%s\r\n' '@echo off' 'rem Double-click vacuum.exe, or this, to play.' 'cd /d "%~dp0"' \
     'start "" "%~dp0vacuum.exe"' > "$OUT/Play LM2 Recomp.bat"
 # the DLLs the exe loads from MSYS2 (vulkan-1.dll comes with the graphics driver)
