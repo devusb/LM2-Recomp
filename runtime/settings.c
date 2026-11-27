@@ -68,6 +68,7 @@ Settings g_settings = {
     .controller_light = true,
     .show_fps = FPS_OFF,
     .fps_corner = FPS_TOP_LEFT,
+    .frame_rate = 60,
     .touch_opacity = 0.6f,
     .touch_edit_button = true,
     .touch_hide_xy_hud = true,  // (the on-screen X / Y show the items)
@@ -306,7 +307,10 @@ void settings_load(void) {
             int m = atoi(val);  // (anything else, the old 25 / 50 / 75%: 540)
             g_settings.dyn_min = m == 360 || m == 720 ? m : 540;
         }
-        else if (!strcmp(key, "fps_target")) g_settings.fps_target = !strcmp(val, "30") ? FPS_TARGET_30 : !strcmp(val, "mixed") ? FPS_TARGET_MIXED : FPS_TARGET_60;
+        else if (!strcmp(key, "frame_rate")) {
+            int r = atoi(val);  // (anything else: 60)
+            g_settings.frame_rate = r == 30 || r == 120 || r == 144 || r == 240 || r == 360 ? r : 60;
+        }
         else if (!strcmp(key, "ambient_occlusion")) g_settings.ao_quality = !strcmp(val, "high") ? AO_HIGH : !strcmp(val, "off") ? AO_OFF : AO_SWITCH;
         else if (!strcmp(key, "touch_controls")) g_settings.touch_mode = !strcmp(val, "always") ? 1 : !strcmp(val, "off") ? 2 : 0;
         else if (!strcmp(key, "touch_opacity")) g_settings.touch_opacity = (float)atof(val);
@@ -434,7 +438,7 @@ void settings_save(void) {
     fprintf(f, "resolution = %s\n", g_settings.res_auto ? "auto" : res_name(g_settings.res_mode));
     fprintf(f, "dynamic_resolution = %d\n", g_settings.dyn_res);
     fprintf(f, "dynamic_min = %d\n", g_settings.dyn_min);
-    fprintf(f, "fps_target = %s\n", g_settings.fps_target == FPS_TARGET_30 ? "30" : g_settings.fps_target == FPS_TARGET_MIXED ? "mixed" : "60");
+    fprintf(f, "frame_rate = %d\n", g_settings.frame_rate);
     fprintf(f, "touch_controls = %s\n", g_settings.touch_mode == 1 ? "always" : g_settings.touch_mode == 2 ? "off" : "auto");
     fprintf(f, "touch_opacity = %.2f\n", g_settings.touch_opacity);
     fprintf(f, "touch_stick_fixed = %d\ntouch_hide_xy_hud = %d\ntouch_edit_button = %d\n", g_settings.touch_stick_fixed,

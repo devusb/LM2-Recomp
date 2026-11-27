@@ -678,6 +678,16 @@ static void tab_display(void) {
         g_settings.fullscreen = fs;
         g_want_fullscreen_apply.store(true);
     }
+    {   // the frame rate, under Fullscreen (pace.c hold_cadence; the game moves by the time that passed, objects.c
+        // nvnWindowSetPresentInterval): 30 and 60 on the 60 Hz vsync, more by a timer of its own
+        static const char *rates[] = {LN("30"), LN("60"), LN("120"), LN("144"), LN("240"), LN("360")};
+        static const int rate[] = {30, 60, 120, 144, 240, 360};
+        int fi = 1;
+        for (int i = 0; i < 6; i++) if (rate[i] == g_settings.frame_rate) fi = i;
+        if (opt_choice("Frame rate", &fi, rates, 6, 1,
+                       "Frames per second. Your screen shows at most its refresh rate (a 60 Hz screen shows 60)."))
+            g_settings.frame_rate = rate[fi];
+    }
     {   // on / off, and its corner under it (user 2026-11-12): show_fps is the corner shown (or off), fps_corner the one
         // it comes back to
         static const char *corners[] = {LN("Top left"), LN("Top right"), LN("Bottom left"), LN("Bottom right")};
@@ -712,7 +722,7 @@ static void tab_display(void) {
 
     opt_section("Rendering");
     // (user 2026-11-12) Resolution first, then Dynamic resolution - its own toggle, Resolution set aside while it's
-    // on - with the FPS target it holds and its floor; the Upscaler further down, above Anti-aliasing
+    // on - with its floor; the Upscaler further down, above Anti-aliasing
     bool dyn = g_settings.dyn_res;
     // display order -> RES_* (the ini / enum order predates the menu order)
     // (up to 4x: 7680 x 4320, 8K - more only ran out of GPU memory, and sat next to 75% in the list)
@@ -751,26 +761,14 @@ static void tab_display(void) {
         if (dyn)
             snprintf(now, sizeof now, L("Dynamic is at %.0f%% of the display right now."), output_scale_dynamic_factor() * 100);
         snprintf(d, sizeof d, "%s%s%s",
-                 L("Raises and lowers the resolution as needed to hold your FPS target, up to your screen's resolution. "
+                 L("Raises and lowers the resolution as needed to keep the frame rate up, up to your screen's resolution. "
                    "The Resolution setting is set aside while it's on."),
                  now[0] ? "\n\n" : "", now);
         if (opt_toggle("Dynamic resolution", &g_settings.dyn_res, false, d)) dyn = g_settings.dyn_res;
     }
-    // FPS target and Minimum resolution on Dynamic's line (user 2026-11-12): what it holds and how low it goes, both
-    // Dynamic's own - greyed out while it's off (with a resolution of the player's, the frame pacer decides)
+    // Minimum resolution on Dynamic's line (user 2026-11-12): how low it goes, Dynamic's own - greyed out while it's
+    // off. (Its FPS target row is gone: it follows Frame rate, settings_fps_target.)
     opt_child_begin(dyn);
-    {   // the game's own two frame rates (pace.c pace_target_30), under Dynamic resolution: what it holds (user 2026-11-12;
-        // was "Internal FPS target"); display order -> FPS_TARGET_*
-        static const char *fps[] = {LN("30"), LN("30 outdoors, 60 indoors"), LN("60")};
-        static const int fps_target[] = {FPS_TARGET_30, FPS_TARGET_MIXED, FPS_TARGET_60};
-        int fi = 2;
-        for (int i = 0; i < 3; i++) if (fps_target[i] == g_settings.fps_target) fi = i;
-        if (!dyn) opt_disable_next(), opt_needs_next("Dynamic resolution");
-        if (opt_choice("FPS target", &fi, fps, 3, 2,
-                       "The frame rate Dynamic resolution aims for. 60FPS will prioritize smoothness, 30FPS will "
-                       "prioritize visual quality."))
-            g_settings.fps_target = fps_target[fi];
-    }
     {  // Dynamic's floor (output_scale.c dyn_set_floor)
         static const char *mins[] = {LN("360p"), LN("540p"), LN("720p")};
         static const int min_lines[] = {360, 540, 720};

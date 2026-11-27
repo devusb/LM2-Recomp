@@ -44,7 +44,7 @@ typedef struct {
     int antialias;       // AA_*: anti-aliasing of the game image before it is scaled to the window
     int ao_quality;      // AO_*: the resolution of the game's ambient occlusion
     int shadow_quality;  // SHADOW_*: the resolution of the game's shadow map
-    int fps_target;      // FPS_TARGET_*: the game's 30 or 60 fps mode, or 30 outdoors (the Field) and 60 indoors
+    int frame_rate;      // frames a second: 30, 60, 120, 144, 240 or 360 (pace.c hold_cadence)
     int dyn_min;         // Dynamic resolution's lowest render height in lines: 360, 540 or 720
     float volume;        // master volume, 1 = 100%
     int audio_out;       // AUDIO_OUT_*: speaker layout of the game's sound (runtime/services/audio.c)
@@ -109,9 +109,9 @@ extern const char *const g_screen_filters[N_SCREEN_FILTERS];  // (the menu's nam
 extern const char *const g_audio_outs[N_AUDIO_OUTS];  // (the menu's names: Stereo, 5.1)
 
 extern Settings g_settings;
-// The FPS target in effect: Dynamic resolution's own (user 2026-11-12) - with a resolution of the player's choosing
-// the frame pacer decides (pace.c), as at 60
-static inline int settings_fps_target(void) { return g_settings.dyn_res ? g_settings.fps_target : FPS_TARGET_60; }
+// The FPS target in effect (Dynamic resolution's budget, output_scale.c): 30 at a frame rate of 30, otherwise 60 (its
+// budgets are 60 Hz vsyncs; faster frame rates get what 60 gets)
+static inline int settings_fps_target(void) { return g_settings.frame_rate == 30 ? FPS_TARGET_30 : FPS_TARGET_60; }
 
 const char *touch_control_name(int i);  // the on-screen controls' ini names (touch_ctl_<name>), "" past TOUCH_NCTL
 

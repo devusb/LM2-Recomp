@@ -170,13 +170,37 @@ static bool hold_30(bool on) {
 // waits on the display's vsync event (DKCR and Link's Awakening do) - on the Switch the present itself waits out the
 // interval - so nothing here did, and it ran at 400+ fps. A game that waits on the event itself is already a vsync on
 // by then: no wait.
+// The Frame rate setting: 30 is an interval of 2, 60 of 1 (on the 60 Hz vsync); faster ones (120 - 360) have no vsync
+// to count, so each frame waits for its own slot, 1 s / the rate after the last (frame_slot).
 extern volatile uint64_t g_vsync_count, g_vsync_ns;  // runtime/hle/vi.c
 extern int g_present_interval;                       // runtime/nvn/objects.c
 extern void vi_vsync_start(void);
+static void frame_slot(int rate) {
+    static uint64_t next;  // when the next frame may go on
+    uint64_t period = 1000000000ull / (uint64_t)rate, now = plat_now_ns();
+    if (!next || now > next + 4 * period) next = now;  // (the first, or after a stall: start over, no burst to catch up)
+    else if (now < next) {
+        plat_sleep_until_ns(next);
+        g_blocked_ns += plat_now_ns() - now;
+    }
+    next += period;
+}
+
 static void hold_cadence(bool held) {
     static uint64_t v_exit;  // the vsync count when the game last went on from here (its next frame: from the vsync after)
     vi_vsync_start();
+#ifdef PACE_TEST
+    int rate = 60;
+#else
+    int rate = g_settings.frame_rate;
+#endif
+    if (!held && rate > 60) {
+        frame_slot(rate);
+        v_exit = __atomic_load_n(&g_vsync_count, __ATOMIC_ACQUIRE);
+        return;
+    }
     int iv = held ? 2 : g_present_interval < 1 ? 1 : g_present_interval > 4 ? 4 : g_present_interval;
+    if (rate == 30 && iv < 2) iv = 2;
     if (v_exit) {
         uint64_t target = v_exit + (uint64_t)iv, t0 = plat_now_ns(), n;
         // (bounded: a stalled vsync timer must not stall the game - the interval and a bit at most)
