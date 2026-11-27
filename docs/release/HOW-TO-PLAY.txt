@@ -3,22 +3,23 @@ LM2 Recomp - how to play
 
 1. Unzip this folder somewhere you can write to (Documents, Desktop or a games folder - not Program Files).
 
-2. Copy your own Donkey Kong Country Returns HD game files (Switch) into this folder, next to lm2recomp.exe:
-   the "exefs" folder and the "romfs" folder. They are not included and never will be.
+2. Double-click vacuum.exe.
 
-3. Double-click lm2recomp.exe.
-   The first time, it builds the game code from your game files. That happens once and can take 30 to 60
-   minutes (it shows a progress bar; you can close it and it carries on where it stopped next time).
-   Then the game starts.
+3. The first time, the start screen asks for your own Luigi's Mansion 2 HD game files (Switch): pick the folder
+   that has the "exefs" and "romfs" folders in it. They are not included and never will be.
+   It copies them into the "files" folder and builds the game code from them. That happens once and can take
+   20 to 60 minutes (it shows a progress bar; you can close it and it carries on where it stopped next time).
 
-Your saves, settings and recordings stay in this folder.
+4. Press PLAY.
+
+Your saves, settings and recordings stay in the "files" folder.
 
 Controls: a controller (DualSense, Xbox, ...) or the keyboard. F1 or Esc opens the settings.
-F8 starts and stops a video recording (saved in the "recordings" folder).
+F8 starts and stops a video recording (saved in the "files\recordings" folder).
 
 Problems? Open an issue at https://github.com/williamlavant7-dev/LM2-Recomp/issues and attach
-lm2recomp.log from this folder.
+files\lm2recomp.log.
 
-Needs: Windows 10 or 11 (64-bit), a CPU with AVX2, a graphics card with Vulkan 1.3, and about 1 GB of free space
-for the built game code (next to your game files).
+Needs: Windows 10 or 11 (64-bit), a CPU with AVX2, a graphics card with Vulkan 1.3, and about 8 GB of free space
+(your game files and the built game code).
 LM2 Recomp is a fan project, not affiliated with or endorsed by Nintendo.

@@ -402,7 +402,9 @@ ios-sim-test: ios-sim
 dmg: app
 	tools/make_dmg.sh
 
-# Windows: build/dist/LM2 Recomp-<version>-windows.zip, top folder "LM2 Recomp/": the exe, what the start screen
+# Windows: build/dist/LM2 Recomp-<version>-windows.zip, top folder "LM2 Recomp/" with only vacuum.exe in it (a
+# launcher with the icon, tools/vacuum_launcher.c) and files/ beside it (the data folder too: saves, settings and the
+# player's game files go there at run time). files/ holds the exe, what the start screen
 # builds the game code with on the player's machine (make gen-helper,
 # tools/fetch_zig.sh slimmed by tools/zig_slim.sh: its runtime built ahead of time, gamelib-src/, the exe's import library)
 # and the DLLs they load (runs without MSYS2). No game code. The exe is a release build in $(WIN_B):
@@ -416,6 +418,7 @@ dmg: app
 # helper is built with an x64 Python 3.12 (GEN_PY=...: capstone / unicorn have no ARM64 Windows wheels) and runs
 # under emulation, everything else is ARM64.
 DIST     := build/dist/LM2 Recomp
+DF       := $(DIST)/files
 WIN_B    := build/win-release
 # the zip's platform name, as the update check names it (runtime/ui/launcher.mm LARECOMP_PLATFORM)
 WINZIP   := windows$(if $(filter aarch64,$(WINARCH)),-arm64)
@@ -426,24 +429,26 @@ dist:
 	@[ -d build/helper/lm2gen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/lm2recomp.exe
-	! nm $(WIN_B)/lm2recomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
-	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	cp $(WIN_B)/lm2recomp.exe $(WIN_B)/lm2recomp.dll.a "$(DIST)/"
+	! nm $(WIN_B)/lm2recomp.exe | grep -E ' f_[0-9a-f]{6,}$$' >/dev/null  # (no game code inside)
+	rm -rf build/dist && mkdir -p "$(DF)/gamelib-src"
+	windres -I docs/icon -i runtime/platform/windows.rc -o $(WIN_B)/vacuum_rc.o
+	$(GAMELIB_TMPENV) clang -O2 -mwindows -o "$(DIST)/vacuum.exe" tools/vacuum_launcher.c $(WIN_B)/vacuum_rc.o
+	cp $(WIN_B)/lm2recomp.exe $(WIN_B)/lm2recomp.dll.a "$(DF)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
-	cp -R build/helper/lm2gen "$(DIST)/"
-	cp -R build/zig-slim "$(DIST)/zig"
-	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
-	    "$(DIST)/gamelib-src/"
-	cp docs/icon/icon_1024.png "$(DIST)/icon.png"
-	cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$(DIST)/"  # (start screen font, OFL)
-	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
-	cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$(DIST)/"  # (last-resort fonts, free license)
-	cp third_party/fonts/DejaVu/LICENSE "$(DIST)/DejaVu-LICENSE.txt"
-	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
+	cp -R build/helper/lm2gen "$(DF)/"
+	cp -R build/zig-slim "$(DF)/zig"
+	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h runtime/a32.h tools/gamelib_entry.c \
+	    runtime/hle/hle_symbols.txt "$(DF)/gamelib-src/"
+	cp docs/icon/icon_1024.png "$(DF)/icon.png"
+	cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$(DF)/"  # (start screen font, OFL)
+	cp third_party/fonts/Baloo2/OFL.txt "$(DF)/Baloo2-OFL.txt"
+	cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$(DF)/"  # (last-resort fonts, free license)
+	cp third_party/fonts/DejaVu/LICENSE "$(DF)/DejaVu-LICENSE.txt"
+	cp README.md LICENSE "$(DF)/"  # (licenses and source links of the bundled components: README "License")
 	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/lm2recomp.exe | awk '(/ucrt64/ || /clangarm64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
-	    while read -r f; do cp -u "$$f" "$(DIST)/"; done
+	    while read -r f; do cp -u "$$f" "$(DF)/"; done
 	cp docs/release/HOW-TO-PLAY.txt "$(DIST)/HOW TO PLAY.txt"  # (players: where their game files go)
-	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
+	! ls "$(DF)" | grep -iE 'lm2game|x264|x265|xvid|postproc'  # (no game code, no GPL codec libraries in the release)
 	# (no path of this machine inside: build/deps-win, debug info, zig's runtime. Not on CI: its paths name no one)
 	if [ "$${CI:-}" != true ]; then \
 	    case "$$(basename "$$(cygpath -u "$$USERPROFILE")")" in runner|runneradmin) h= ;; *) h=$$(cygpath -m "$$USERPROFILE") ;; esac; \
