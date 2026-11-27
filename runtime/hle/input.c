@@ -206,6 +206,20 @@ static void recompute_keyboard(void) {
     key_ry = (held_key(g_bind_key[BIND_RS_UP]) - held_key(g_bind_key[BIND_RS_DOWN])) * 32767;
 }
 
+// A stick's resting drift reads as centred, as the Switch's own controller driver reports it: inside 10% of the
+// throw is 0, and the rest is stretched so a full push still reaches full scale. LM2 HD treats any right stick away
+// from 0 as "aiming" (Luigi strafes with the left stick instead of turning to walk), and a pad's right stick let go
+// rests a few hundred units off centre. LARECOMP_STICK_DEADZONE=<percent> (0: off).
+static void stick_deadzone(int32_t *x, int32_t *y) {
+    static int dz = -1;
+    if (dz < 0) dz = getenv("LARECOMP_STICK_DEADZONE") ? atoi(getenv("LARECOMP_STICK_DEADZONE")) * 32767 / 100 : 3277;
+    if (!dz) return;
+    double m = sqrt((double)*x * *x + (double)*y * *y);
+    if (m <= dz) { *x = *y = 0; return; }
+    double s = (m > 32767 ? 32767 : m) - dz, k = s * 32767 / (32767 - dz) / m;
+    *x = (int32_t)lround(*x * k), *y = (int32_t)lround(*y * k);
+}
+
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
 static void recompute_pad(void) {
     uint32_t host = test_pad;
@@ -220,10 +234,11 @@ static void recompute_pad(void) {
         if ((unsigned)bind_pad_host(i) < PADB_HOST_COUNT && (host >> bind_pad_host(i) & 1)) b |= 1ull << i;
     pad_buttons = b;
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
-    pad_lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
-    pad_ly = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-    pad_rx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
-    pad_ry = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+    int32_t lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), ly = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    int32_t rx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), ry = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+    stick_deadzone(&lx, &ly);
+    stick_deadzone(&rx, &ry);
+    pad_lx = lx, pad_ly = ly, pad_rx = rx, pad_ry = ry;
 }
 
 // Every press reaches the game, however short. recompute_pad reads the pad as it is now, so a quick tap whose press
