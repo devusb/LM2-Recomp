@@ -883,14 +883,6 @@ static void fill_state(Cpu *c) {  // (both guest ABIs: hle.h GPTR; the state str
     touch_stick(&tlx, &tly);
     int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx + tlx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly + tly) + script_ly);
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry);
-    {   // LM2 HD here doesn't turn Luigi toward a sideways push of the left stick (the cause in the game's walking code
-        // isn't found yet). Workaround: the left stick also drives the right one while the right stick is left alone,
-        // so the left stick alone walks him every way; touching the right stick turns / looks as usual.
-        // LARECOMP_LSTICK_BOTH=0: off.
-        static int both = -1;
-        if (both < 0) both = !getenv("LARECOMP_LSTICK_BOTH") || atoi(getenv("LARECOMP_LSTICK_BOTH")) != 0;
-        if (both && (int64_t)rx * rx + (int64_t)ry * ry < 6000LL * 6000) rx = lx, ry = ly;
-    }
     // stick directions also appear as buttons (bits 16-23)
     if (lx < -16000) b |= 1ull << 16;
     if (ly > 16000) b |= 1ull << 17;
