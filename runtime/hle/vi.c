@@ -42,12 +42,20 @@ static void *vsync_thread(void *arg) {
         if (g_settings.pause_unfocused && !test_run && !ui_window_focused()) continue;
         __atomic_add_fetch(&g_vsync_count, 1, __ATOMIC_RELEASE);
         __atomic_store_n(&g_vsync_ns, now, __ATOMIC_RELEASE);
+        KEvent *ev = __atomic_load_n(&vsync_event, __ATOMIC_ACQUIRE);
+        if (!ev) continue;  // (no game wait on it: the count alone paces the presents, pace.c hold_cadence)
         pthread_mutex_lock(&g_klock);
-        kernel_signal(vsync_event);
+        kernel_signal(ev);
         pthread_mutex_unlock(&g_klock);
     }
     return NULL;
 }
+
+// The 60 Hz vsync timer, once: for the game's vsync event, or for the presents alone (LM2 HD never asks for the
+// event: its presents wait out their interval, pace.c hold_cadence)
+static pthread_once_t vsync_once = PTHREAD_ONCE_INIT;
+static void vsync_spawn(void) { pthread_t t; pthread_create(&t, NULL, vsync_thread, NULL); }
+void vi_vsync_start(void) { pthread_once(&vsync_once, vsync_spawn); }
 
 // (written for both guest ABIs: hle.h HLE_FUNC32 - a 32-bit game's pointers are 32-bit)
 HLE_FUNC32("_ZN2nn2vi10InitializeEv", vi_initialize) { (void)c; }
@@ -82,9 +90,8 @@ RT_ON_RESET(vi_reset) {
 
 HLE_FUNC32("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", vi_get_vsync_event) {
     if (!vsync_event) {
-        vsync_event = kernel_create_event_pair(&vsync_w, &vsync_r);
-        pthread_t t;
-        pthread_create(&t, NULL, vsync_thread, NULL);
+        __atomic_store_n(&vsync_event, kernel_create_event_pair(&vsync_w, &vsync_r), __ATOMIC_RELEASE);
+        vi_vsync_start();
     } else if (!vsync_r) {
         vsync_w = kernel_new_handle(vsync_event);
         vsync_r = kernel_new_handle(vsync_event);

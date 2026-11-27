@@ -166,16 +166,24 @@ static bool hold_30(bool on) {
 // game then waits for the next vsync (a frame that took 20 ms is shown 33 ms after the one before it: the wait is
 // for the next vsync, not one already passed). Held, a frame that started after vsync S may not let the game start
 // the next one before S + 2: if vsync S + 1 hasn't come yet, wait for it here. (The time counts as blocked: idle.)
+// Not held, the same for the interval the game presented with (nvnWindowSetPresentInterval, objects.c): LM2 HD never
+// waits on the display's vsync event (DKCR and Link's Awakening do) - on the Switch the present itself waits out the
+// interval - so nothing here did, and it ran at 400+ fps. A game that waits on the event itself is already a vsync on
+// by then: no wait.
 extern volatile uint64_t g_vsync_count, g_vsync_ns;  // runtime/hle/vi.c
+extern int g_present_interval;                       // runtime/nvn/objects.c
+extern void vi_vsync_start(void);
 static void hold_cadence(bool held) {
     static uint64_t v_exit;  // the vsync count when the game last went on from here (its next frame: from the vsync after)
-    if (held && v_exit) {
-        uint64_t target = v_exit + 2, t0 = plat_now_ns(), n;
-        // (bounded: a stalled vsync timer must not stall the game - two vsyncs and a bit at most)
+    vi_vsync_start();
+    int iv = held ? 2 : g_present_interval < 1 ? 1 : g_present_interval > 4 ? 4 : g_present_interval;
+    if (v_exit) {
+        uint64_t target = v_exit + (uint64_t)iv, t0 = plat_now_ns(), n;
+        // (bounded: a stalled vsync timer must not stall the game - the interval and a bit at most)
         for (;;) {
             uint64_t vt = __atomic_load_n(&g_vsync_ns, __ATOMIC_ACQUIRE);  // (first: the count is then at least its vsync's,
             n = __atomic_load_n(&g_vsync_count, __ATOMIC_ACQUIRE);          // so a vsync in between only wakes us early)
-            if (n >= target || plat_now_ns() - t0 > 40000000ull) break;
+            if (n >= target || plat_now_ns() - t0 > (uint64_t)iv * 16666667ull + 7000000ull) break;
             uint64_t at = vt + (target - n) * 16666667ull + 250000ull;
             uint64_t now = plat_now_ns();
             plat_sleep_until_ns(at > now + 100000ull ? at : now + 100000ull);
@@ -447,7 +455,7 @@ void pace_frame(void) {
     if (grace) {
         if (ha != grace_of) grace_of = ha, ign_n = 0, ign_why = hw;
         ign_n++, ign_busy += b, ign_late += late && !b;
-        if (!on) return;
+        if (!on) { hold_cadence(false); return; }
         hold_cadence(hold_30(pace_slow));
         return;
     }

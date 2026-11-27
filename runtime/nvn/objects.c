@@ -865,9 +865,11 @@ NVN(nvnQueueAcquireTexture) {
 // The window's crop (nvnWindowSetCrop) as of the latest present: the part of the texture that is the picture. LM2 HD
 // draws its 854x480 image into the corner of 1280x720 textures and sets the crop to it.
 int g_present_crop[4];
+int g_present_interval = 1;  // (the frame's present interval: pace.c hold_cadence waits it out, as the Switch's present)
 NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     int i = (int)A(2);
+    g_present_interval = w->interval;
     memcpy(g_present_crop, w->crop, sizeof g_present_crop);
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
 }
