@@ -355,7 +355,7 @@ static bool setup(void) {
     strftime(when, sizeof when, "%Y-%m-%d %H-%M-%S", localtime(&now));
     // the name's start (Settings > Recording > File name starts with), without characters a file name can't have
     char prefix[64];
-    snprintf(prefix, sizeof prefix, "%s", g_settings.rec_prefix[0] ? g_settings.rec_prefix : "DKCR Recording");
+    snprintf(prefix, sizeof prefix, "%s", g_settings.rec_prefix[0] ? g_settings.rec_prefix : "LM2 Recording");
     for (char *p = prefix; *p; p++) if (strchr("\\/:*?\"<>|", *p) || (unsigned char)*p < 0x20) *p = '_';
     snprintf(path, sizeof path, "%s/%s %s.%s", dir, prefix, when, mkv ? "mkv" : "mp4");
     fps = g_settings.rec_fps == 1 ? 30 : 60;

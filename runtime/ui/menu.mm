@@ -671,7 +671,7 @@ static void tab_display(void) {
     const char *aspects[] = {LN("Unlocked"), LN("Original 16:9")};
     preview_text(LN("Configure the shape of the picture. Unlocked fills the window, Original keeps 16:9."), NULL);
     opt_preview("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
-               "Unlocked fills the window and shows more of the island on wide screens, up to ultrawide. Original keeps "
+               "Unlocked fills the window and shows more of the scene on wide screens, up to ultrawide. Original keeps "
                "the game's 16:9 view with bars.");
     bool fs = g_settings.fullscreen;
     if (!PLAT_TOUCH && opt_toggle("Fullscreen", &fs, false, "Fills the screen. You can also press F11, Alt+Enter or Cmd+Ctrl+F.")) {
@@ -870,7 +870,7 @@ static void tab_audio(void) {
                "Sound in the opening and ending movies. Changes the next time a movie plays.");
     opt_section("Effects");
     opt_toggle("Enable reverb", &g_settings.reverb, true,
-               "The game's echo in caves, dungeons and big rooms.");
+               "The game's echo in halls and big rooms.");
     opt_end();
 }
 
@@ -961,7 +961,7 @@ static void tab_recording(void) {
     opt_choice("File type", &g_settings.rec_container, formats, 2, 0,
                "MP4 plays everywhere. MKV keeps what was recorded even if the game is closed suddenly.");
     if (on) opt_disable_next();
-    if (opt_text("File name starts with", g_settings.rec_prefix, sizeof g_settings.rec_prefix, "DKCR Recording",
+    if (opt_text("File name starts with", g_settings.rec_prefix, sizeof g_settings.rec_prefix, "LM2 Recording",
                  "The start of each video's name. The date and time follow it."))
         settings_save();
     char where[1400];  // (the full path, also for the default: the recordings folder in the data folder)
@@ -1623,7 +1623,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float), int o
             if (!t.on) col.w *= 0.45f;
             plastic_pill(dl, ImVec2(p.x, p.y + (sel || hot ? 0 : 2 * scale)), ImVec2(p.x + tw[k], p.y + th - 2 * scale),
                          10 * scale, col, (sel || hot ? 7 : 4) * scale, sel || hot ? 1.0f : 0.55f, scale, sel || hot);
-            ImU32 tc = sel || hot ? pt.text_sel : t.on ? pt.text : pt.text_dim;
+            ImU32 tc = sel ? pt.text_sel : t.on ? pt.text : pt.text_dim;  // (a tab under the cursor is lit purple: light text)
             ImVec2 ts(text_w[k], tfs);
             dl->AddText(ImGui::GetFont(), tfs, ImVec2(p.x + (tw[k] - ts.x) * 0.5f, p.y + (th - ts.y) * 0.5f - (sel ? 2 : 1) * scale),
                         tc, L(t.name));
@@ -2201,11 +2201,20 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         if (page < 0) bar_draw(io, scale), ask_popup(scale), notice_popup(scale);
         else g_bar_t0 = -1;
         static int shown = -1;  // (a page just opened takes ImGui's focus)
-        if (page < 0) shown = -1;
+        static int slid = -1;   // (computers: the page that slid in last - another one slides in afresh)
+        static double slide_t0;
+        if (page < 0) shown = -1, slid = -1;
         if (page >= 0) {
-            // dim the game behind the page (the bar alone leaves it as it is)
-            ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize,
-                                                          IM_COL32(0, 0, 0, (int)(plastic_theme().dim * 255)));
+            // dim the game behind the page (the bar alone leaves it as it is); computers: lightly on the left, where the
+            // game stays in view beside the side panel, deeper toward it
+            int dim = (int)(plastic_theme().dim * 255);
+            if (PLAT_TOUCH)
+                ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, dim));
+            else
+                ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, dim / 3),
+                                                                        IM_COL32(0, 0, 0, dim * 2), IM_COL32(0, 0, 0, dim * 2),
+                                                                        IM_COL32(0, 0, 0, dim / 3));
+            if (page != slid) slide_t0 = ImGui::GetTime(), slid = page;
             if (page != shown) ImGui::SetNextWindowFocus(), shown = page;
             float w = fminf(io.DisplaySize.x * 0.9f, 1500 * scale), h = io.DisplaySize.y - 2 * 18 * scale;  // (all the height: a slim margin)
             ImVec2 centre(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
@@ -2222,8 +2231,18 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
                 centre = ImVec2(sl + w * 0.5f, top + h * 0.5f);
                 plastic_panel_full(ImGui::GetBackgroundDrawList(), ImVec2(0, 0), io.DisplaySize, scale);
             }
+            opt_side_panel(false);
 #else
             ImGuiWindowFlags page_flags = 0;
+            {   // computers: a panel down the right side of the screen, sliding in from the edge as a page opens (a
+                // quick ease-out), the game left in view beside it; its rows in one column (opt_side_panel)
+                float m = 14 * scale, e = fminf((float)(ImGui::GetTime() - slide_t0) / 0.22f, 1);
+                e = 1 - (1 - e) * (1 - e) * (1 - e);
+                w = fminf(fmaxf(io.DisplaySize.x * 0.40f, 540 * scale), fminf(780 * scale, io.DisplaySize.x - 2 * m));
+                h = io.DisplaySize.y - 2 * m;
+                centre = ImVec2(io.DisplaySize.x - m - w * 0.5f + (1 - e) * (w + m + 40 * scale), io.DisplaySize.y * 0.5f);
+                opt_side_panel(true);
+            }
 #endif
             ImGui::SetNextWindowPos(centre, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);

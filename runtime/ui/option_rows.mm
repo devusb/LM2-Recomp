@@ -38,6 +38,8 @@ static std::string g_page;  // (the page drawn last: its last shown description 
 // Phones: a page without a right pane is one column of cards (the Android port's 3b4d0504) - the name, its description
 // under it, the value with larger arrows on the right - instead of rows with the description in a pane beside them
 static bool g_cards;
+static bool g_side;  // (opt_side_panel: the in-game menu's narrow side panel - cards, as on phones)
+void opt_side_panel(bool on) { g_side = on; }
 // Phones: opt_list_begin's list is cards too, filling its pane - no description box under it
 static bool g_list_cards;
 
@@ -120,7 +122,7 @@ void opt_begin(const char *id, float scale, bool split) {
     g_desc_max_last = g_desc_max, g_desc_max = 0;
     bool fresh = g_page != id;  // (another page was drawn last: a tab switch, or this page just opened)
     if (fresh) g_page = id, g_desc_shown.clear(), g_desc_max_last = 0, g_desc_w = 0;
-    g_cards = PLAT_TOUCH && !split;
+    g_cards = (PLAT_TOUCH || g_side) && !split;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     float pane_w = g_cards ? avail.x : avail.x * 0.48f;
     {   // the rows' pane: a recessed well
@@ -169,7 +171,7 @@ static int row(const char *label, const std::string &value_en, bool changed, con
     g_next_needs.clear();
     const char *label_shown = g_label_shown ? label : L(label);
     // (phones: a row with a description is a card wherever it is - a two-pane page's left rows too)
-    bool lr = arrows || g_lr_row, cards = g_cards || g_list_cards || (PLAT_TOUCH && desc && *desc);
+    bool lr = arrows || g_lr_row, cards = g_cards || g_list_cards || ((PLAT_TOUCH || g_side) && desc && *desc);
     g_lr_row = false;
     g_value_shown = g_label_shown = false;
     if (g_collect) {

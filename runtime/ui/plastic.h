@@ -15,6 +15,8 @@ struct PlasticTheme {
     float mottle;   // the panel's patches of panel / panel2: their size (design pixels; 0: a flat panel)
     float dim;      // the game behind the menu: black at this alpha
     float glare;    // over a dark scene the pieces come down by up to this much
+    bool trim;      // rows, buttons and tabs get a zig-zag trim along their edges (plastic_pill)
+    float frame_w;  // the big panel's frame width (design pixels)
 };
 const PlasticTheme &plastic_theme(void);
 static inline ImVec4 plastic_col(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }

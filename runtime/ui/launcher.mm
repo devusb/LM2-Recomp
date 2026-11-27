@@ -2734,8 +2734,8 @@ extern "C" void launcher_run(const char *root) {
                     dl->AddLine(ImVec2(x + u * 0.35f, cy + u * 0.35f), ImVec2(x + u, cy - u * 0.4f), g, fs * 0.11f);
                 };
                 // (the descriptions put together here in the menus' language: the row finds no English for them)
-                std::string src_d = L("Pick the folder with your extracted exefs and romfs from The Legend of Zelda: Link's "
-                                      "Awakening for Switch. LM2 Recomp doesn't include the game.");
+                std::string src_d = L("Pick the folder with your extracted exefs and romfs from Luigi's Mansion 2 HD "
+                                      "for Switch. LM2 Recomp doesn't include the game.");
                 if (!src.empty()) src_d += std::string("\n\n") + L("Chosen:") + " " + folder_shown(src.c_str());
                 // the step that's running / its result, under the rows and in the Set up row's explanation
                 const std::string &job_line = job;

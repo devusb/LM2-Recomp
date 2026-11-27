@@ -13,6 +13,8 @@
 
 // split: the page ends with opt_split (a right pane of its own): phones then keep the two panes instead of cards
 void opt_begin(const char *id, float scale, bool split = false);
+// the pages are in a narrow side panel (the in-game menu on a computer): one column of cards, as on phones
+void opt_side_panel(bool on);
 void opt_section(const char *title);
 bool opt_toggle(const char *label, bool *v, bool def, const char *desc);
 // left / right stop at the ends; A / a click on the row steps on, past the last value back to the first (wrap: false,

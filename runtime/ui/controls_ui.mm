@@ -351,7 +351,7 @@ extern "C" void controls_tab_draw(float scale) {
             g_settings.rumble_strength = (i + 1) * 25;
         opt_child_end();
     }
-    opt_toggle("Controller light", &g_settings.controller_light, true, "The light bar shows Link's health.");
+    opt_toggle("Controller light", &g_settings.controller_light, true, "Lights up the controller's light bar.");
     {
         static const char *const fam[] = {LN("Nintendo"), LN("Xbox"), LN("PlayStation")};
         char autol[64];  // (in the menus' language already: the row leaves it as it is)

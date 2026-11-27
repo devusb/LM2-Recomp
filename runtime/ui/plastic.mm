@@ -29,42 +29,44 @@ const PlasticTheme &plastic_theme(void) {
     static bool init;
     if (!init) {
         init = true;
-        // LM2 Recomp's jungle look (our own art, in the style of the game's menus): a deep jungle-green panel in
-        // patches, in a dark wooden frame with a light wood edge; rows, buttons and tabs are wooden planks with a teal
-        // zig-zag trim (plastic_pill), the selection banana yellow with a bright yellow trim and dark brown text;
-        // titles and section heads banana yellow. Cream text on the planks keeps 4.5:1.
-        t.panel = hex(0x1E3B1C, 0.88f);   // (the patches: panel <-> panel2)
-        t.panel2 = hex(0x29502A, 0.88f);
-        t.inset = hex(0x15301A, 0.80f);
-        t.frame = hex(0x5A3214);
-        t.frame_inner = hex(0xC98B3E);
-        t.row = hex(0x8A5025);
-        t.row_sel = hex(0xF2C230);
-        t.row_mark = hex(0x6A3E1C);  // (the category shown beside its list, the cursor elsewhere; a tab under the mouse)
-        t.row_hot = hex(0xF2C230);   // (ImGui's own buttons under the cursor: as the selection, dark text)
-        t.button = hex(0x8A5025);
-        t.danger = hex(0x9A2E22);
-        t.tab = hex(0x6E4220);
-        t.tab_sel = hex(0xF2C230);
-        t.tab_hot = hex(0xD9A33A);  // (a tab under the cursor or the mouse: lit, a step short of the shown page's yellow)
-        t.ring = hex(0x2E9C95);     // (the game's teal plank trim)
-        t.ring_sel = hex(0xFFE066);
-        t.text = hex32(0xFFF5E1);
-        t.text_dim = hex32(0xD7C39B);
-        t.text_sel = hex32(0x3A2410);
-        t.text_button = hex32(0xFFF5E1);
-        t.section = hex32(0xFFD23F);
-        t.value = hex32(0xFFF5E1);
-        t.value_changed = hex32(0xFFE9A0);
-        t.warn = hex32(0xF2A48C);
-        t.title = hex32(0xFFD23F);
-        t.arrow = hex32(0xFFD23F);
-        t.ring_w = 4.0f;
-        t.pill_gloss = 0.18f;  // (a soft sheen: a bright one washed out the cream text)
-        t.edge = 0.08f;
-        t.mottle = 190.0f;
-        t.dim = 0.45f;
-        t.glare = 0.14f;
+        // LM2 Recomp's haunted-night look (our own art, after the game's colours): a flat deep night-purple panel in a
+        // dark frame with a thin ghost-green glow; rows, buttons and tabs a dusky purple with a faint rim, the
+        // selection Luigi green with dark text and a bright ghost-green rim; titles and section heads ghost green.
+        // Kept clean: no patches, no trim, a soft gloss. Pale lavender text on the rows keeps 4.5:1.
+        t.panel = hex(0x150F2A, 0.94f);
+        t.panel2 = hex(0x150F2A, 0.94f);
+        t.inset = hex(0x0E0A1E, 0.70f);
+        t.frame = hex(0x0B0816);
+        t.frame_inner = hex(0x5CD65A);
+        t.row = hex(0x2A2050);
+        t.row_sel = hex(0x4CC94E);
+        t.row_mark = hex(0x3A2D6A);  // (the category shown beside its list, the cursor elsewhere; a tab under the mouse)
+        t.row_hot = hex(0x4CC94E);   // (ImGui's own buttons under the cursor: as the selection, dark text)
+        t.button = hex(0x2A2050);
+        t.danger = hex(0x8E2A4A);
+        t.tab = hex(0x241B46);
+        t.tab_sel = hex(0x4CC94E);
+        t.tab_hot = hex(0x3D2F72);  // (a tab under the cursor or the mouse: lit purple - the shown page alone is green)
+        t.ring = hex(0x3E3170);
+        t.ring_sel = hex(0xB8FF9E);
+        t.text = hex32(0xF1EDFF);
+        t.text_dim = hex32(0xA89CCB);
+        t.text_sel = hex32(0x0C1A0C);
+        t.text_button = hex32(0xF1EDFF);
+        t.section = hex32(0x8DF27C);
+        t.value = hex32(0xF1EDFF);
+        t.value_changed = hex32(0xC6FFB2);
+        t.warn = hex32(0xFF9EB8);
+        t.title = hex32(0x9CFF86);
+        t.arrow = hex32(0x8DF27C);
+        t.ring_w = 1.5f;
+        t.pill_gloss = 0.08f;
+        t.edge = 0.03f;
+        t.mottle = 0.0f;
+        t.dim = 0.30f;
+        t.glare = 0.08f;
+        t.trim = false;
+        t.frame_w = 4.0f;
     }
     return t;
 }
@@ -595,7 +597,7 @@ void plastic_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float radius, ImVec4 col, 
     // the planks' zig-zag trim along their top and bottom edges (as the game's menu planks), in the rim's colour,
     // between the rounded ends; over the piece, under its text
     float h = b.y - a.y;
-    if (h < 18 * scale || b.x - a.x < 4 * radius) return;
+    if (!t.trim || h < 18 * scale || b.x - a.x < 4 * radius) return;
     float amp = fmaxf(2.0f, fminf(3.2f * scale, h * 0.07f)), period = amp * 2.6f, thick = fmaxf(1.0f, 1.6f * scale);
     float x0 = a.x + radius * 0.9f, x1 = b.x - radius * 0.9f;
     int n = (int)((x1 - x0) / period);
@@ -615,7 +617,7 @@ void plastic_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float radius, ImVec4 col, 
 void plastic_panel(ImDrawList *dl, ImVec2 a, ImVec2 b, float scale) {
     const PlasticTheme &t = plastic_theme();
     float small = fminf(b.x - a.x, b.y - a.y) < 420 * scale ? 0.7f : 1.0f;  // (popups: a slimmer frame)
-    float fw = 13 * scale * small, in = 7 * scale * small;
+    float fw = t.frame_w * scale * small, in = 7 * scale * small;
     dl->PushClipRectFullScreen();
     // (a soft sheen: the dark paper stays close to its own colour)
     plastic_add(dl, a, b, 26 * scale * small, t.panel, PK_SLAB, 14 * scale * small, 0.3f, t.panel2, 0, t.mottle * scale);
