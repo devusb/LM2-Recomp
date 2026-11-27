@@ -844,8 +844,15 @@ NVN(nvnWindowGetPresentInterval) { RET(WIN->interval); }
 NVN(nvnWindowSetPresentInterval) {  // (the game's 60 / 30 fps mode: 1 / 2; LARECOMP_LOG_INTERVAL=1 logs each change)
     static int log = -1;
     if (log < 0) log = getenv("LARECOMP_LOG_INTERVAL") != NULL;
-    if (log && WIN->interval != (int)A(1)) LOG("[nvn] present interval %d -> %d\n", WIN->interval, (int)A(1));
-    WIN->interval = (int)A(1);
+    if (log && WIN->interval != (int)A(1))
+        LOG("[nvn] present interval %d -> %d (from 0x%llx)\n", WIN->interval, (int)A(1), (unsigned long long)c->x[GUEST_LR]);
+    // 60 fps: LM2 HD asks for interval 2 (30 fps) once, at its window setup (main+0x6d29c0, a constant), and moves its
+    // world by the time that passed, not per frame - at interval 1 its title fade took 90 frames instead of 45 and its
+    // light cycle 750 instead of 375, the same seconds both - so it runs at 1 and the same speed.
+    // LARECOMP_PRESENT_INTERVAL=<n>: another interval (0: the game's own)
+    static int forced = -1;
+    if (forced < 0) forced = getenv("LARECOMP_PRESENT_INTERVAL") ? atoi(getenv("LARECOMP_PRESENT_INTERVAL")) : 1;
+    WIN->interval = forced > 0 ? forced : (int)A(1);
 }
 NVN(nvnWindowSetCrop) { int *cr = WIN->crop; cr[0] = (int)A(1); cr[1] = (int)A(2); cr[2] = (int)A(3); cr[3] = (int)A(4); }
 NVN(nvnWindowGetCrop) { memcpy(AP(1), WIN->crop, 16); }
