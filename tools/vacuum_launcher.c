@@ -1,5 +1,6 @@
-// vacuum.exe: the play folder's double-click launcher (tools/windows_play_folder.sh). It starts lm2recomp.exe beside
-// it - the game code (lm2game.dll) links to the exe by that name, so the exe itself can't be renamed.
+// vacuum.exe: the play folder's double-click launcher (tools/windows_play_folder.sh). The folder holds only it;
+// everything else (lm2recomp.exe, the game code, DLLs, saves and settings) is in files/ beside it. It starts
+// files\lm2recomp.exe - the game code (lm2game.dll) links to the exe by that name, so the exe can't be renamed.
 #include <windows.h>
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
@@ -9,13 +10,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     if (!n || n >= MAX_PATH) return 1;
     wchar_t *slash = wcsrchr(path, L'\\');
     if (!slash) return 1;
-    slash[1] = 0;
+    wcscpy(slash + 1, L"files\\");
     SetCurrentDirectoryW(path);
     wcscat(path, L"lm2recomp.exe");
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(path, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-        MessageBoxW(NULL, L"lm2recomp.exe was not found next to vacuum.exe.", L"LM2 Recomp", MB_ICONERROR);
+        MessageBoxW(NULL, L"files\\lm2recomp.exe was not found next to vacuum.exe.", L"LM2 Recomp", MB_ICONERROR);
         return 1;
     }
     CloseHandle(pi.hThread);
