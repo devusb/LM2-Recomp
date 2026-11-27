@@ -119,6 +119,7 @@ uint64_t game_romfs_bytes(const GameVersion *v) {
     if (!v) return 0;
     if (!strcmp(v->key, "v1_0_0")) return 6232003695ull;
     if (!strcmp(v->key, "v1_0_1")) return 6232003903ull;  // (1.0.1 and 1.1.0 have the same RomFS)
+    if (!strcmp(v->key, "lm2hd")) return 6508045502ull;   // (LM2 HD: 2964 files)
     return 0;
 }
 

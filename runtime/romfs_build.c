@@ -134,7 +134,7 @@ static void find_game(const char *dir, int depth, char *exefs, size_t exefs_size
     char p[2200], q[2200];
     snprintf(p, sizeof p, "%s/main", dir), snprintf(q, sizeof q, "%s/main.npdm", dir);
     if (!*exefs && exists(p) && exists(q)) snprintf(exefs, exefs_size, "%s", dir);
-    snprintf(p, sizeof p, "%s/region_common", dir);
+    snprintf(p, sizeof p, "%s/gameplayconfigfiles", dir);  // (a folder of LM2 HD's RomFS root)
     if (!*romfs && is_dir(p)) snprintf(romfs, romfs_size, "%s", dir);
     DIR *d = opendir(dir);
     if (!d) return;
@@ -150,7 +150,7 @@ static void find_game(const char *dir, int depth, char *exefs, size_t exefs_size
         for (size_t i = 0; i < sizeof packages / sizeof *packages; i++)
             if (strcasecmp(ext, packages[i]) == 0 && unusable) *unusable = true;
         snprintf(p, sizeof p, "%s/%s", dir, name);
-        if (strcmp(name, "region_common") != 0 && is_dir(p)) {
+        if (strcmp(name, "gameplayconfigfiles") != 0 && is_dir(p)) {
             if (n == cap) sub = realloc(sub, sizeof *sub * (cap = cap ? cap * 2 : 16));
             sub[n++] = strdup(p);
         }

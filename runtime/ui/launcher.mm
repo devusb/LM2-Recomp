@@ -115,7 +115,7 @@ static void save_png(id<MTLTexture> tex, const char *path) {
 // test build (a pre-release for a few players to try a fix) is test-<name>: the start screen says "Test build <name>",
 // and it previews LARECOMP_TEST_OF - the update check offers that release (or a later one) as soon as it's out, so its
 // players move to it.
-#define LARECOMP_VERSION "v0.2.0"
+#define LARECOMP_VERSION "v0.1.0"
 #define LARECOMP_TEST_OF "v0.6.0"
 // Experimental builds (.github/workflows/experimental.yml sets these): the build's time (YYYYMMDDHHMM, UTC; 0: not an
 // experimental build). They only look for a newer experimental build of their own platform, never a normal release.
@@ -249,7 +249,9 @@ static bool file_exists(const std::string &p) {
 // With check (base: where the path inside romfs starts), the files that aren't the game's are named in the log, the
 // first ROMFS_ODD_LOGGED of them (check->odd counts them all), and copies of the game code at the romfs root
 // (game_romfs_exefs_copy, game: the game folder) are left out of the count and the bytes (check->copies).
-enum { ROMFS_FILES = 362, ROMFS_ODD_LOGGED = 20 };  // DKCR HD 1.0.0 / 1.0.1 / 1.1.0 RomFS
+enum { ROMFS_FILES = 2964, ROMFS_ODD_LOGGED = 20 };  // LM2 HD's RomFS
+// (a folder every copy of LM2 HD's RomFS has: its art)
+static const char *const ROMFS_MARK = "/romfs/art";
 struct RomfsCheckWalk { GameRomfsCheck *check; size_t base; int odd; const char *game; int copies; };
 static int count_files(const std::string &dir, int depth = 0, uint64_t *bytes = NULL, RomfsCheckWalk *check = NULL) {
     DIR *d = depth < 12 ? opendir(dir.c_str()) : NULL;
@@ -330,14 +332,14 @@ static std::string refused_main(const std::string &exefs) {
     if (first && k == GAME_MAIN_NOT_NSO)
         fprintf(stderr, "[launcher] game files: exefs/main isn't the game's program (no NSO0 header)\n");
     if (first && k == GAME_MAIN_NSO)
-        fprintf(stderr, "[launcher] game files: an unsupported version (main build ID %s; supported: 1.0.0, 1.0.1, "
-                "1.1.0)\n", hex);
+        fprintf(stderr, "[launcher] game files: an unsupported version (main build ID %s; supported: LM2 HD's A71EC0B9...)\n",
+                hex);
     return k == GAME_MAIN_NSO ? std::string(hex, 16) : std::string();
 }
 // (with the build ID's first 16 hex digits; without one, the line alone)
-static const char *const VERSION_HINT = LN("LM2 Recomp needs version 1.0.0, 1.0.1 or 1.1.0 of the game.");
-static const char *const VERSION_ID_HINT = LN("LM2 Recomp needs version 1.0.0, 1.0.1 or 1.1.0 of the game. These game "
-                                              "files have build ID %s.");
+static const char *const VERSION_HINT = LN("These aren't Luigi's Mansion 2 HD game files LM2 Recomp supports.");
+static const char *const VERSION_ID_HINT = LN("These aren't Luigi's Mansion 2 HD game files LM2 Recomp supports. They "
+                                              "have build ID %s.");
 // (English, as the setup lines: shown() puts it in the menus' language)
 static std::string version_hint(const std::string &exefs) {
     std::string id = refused_main(exefs);
@@ -354,7 +356,7 @@ static std::string check_copied_files(const std::string &root) {
         refused_main(root + "/exefs");  // (the log line)
         return LN("Wrong version of the game");
     }
-    if (!file_exists(root + "/romfs/Data")) return incomplete(0);
+    if (!file_exists(root + ROMFS_MARK)) return incomplete(0);
     if (g_romfs_count < 0) {
         g_romfs_bytes = 0;
         const GameVersion *v = game_version_of(root.c_str());
@@ -918,7 +920,10 @@ typedef void *GpuDevice;
 static int g_bg_w, g_bg_h;
 
 static void load_background(GpuDevice dev) {
-    std::string path = g_root + "/romfs/region_common/movie/title.webm";
+    // LM2 HD has no title movie: the start screen's picture is a frame of the ScareScraper modes clip - the haunted
+    // tower under a purple storm - with the clip's TV-set edges cut off (crop_x of the width on each side)
+    std::string path = g_root + "/romfs/art/movies/scarescraper/modes_01.mp4";
+    const double at = 0.5, crop_x = 0.09;
     AVFormatContext *fmt = NULL;
     if (avformat_open_input(&fmt, path.c_str(), NULL, NULL) < 0) return;
     int si = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
@@ -930,7 +935,7 @@ static void load_background(GpuDevice dev) {
         if (codec && avcodec_open2(cc, codec, NULL) == 0) {
             AVPacket *pkt = av_packet_alloc();
             AVFrame *fr = av_frame_alloc();
-            int64_t want = (int64_t)(6.0 / av_q2d(st->time_base));  // a few seconds in: the island, not black
+            int64_t want = (int64_t)(at / av_q2d(st->time_base));
             av_seek_frame(fmt, si, want, AVSEEK_FLAG_BACKWARD);
             bool got = false;
             while (!got && av_read_frame(fmt, pkt) >= 0) {
@@ -947,6 +952,11 @@ static void load_background(GpuDevice dev) {
                 int dst_ls[1] = {w * 4};
                 sws_scale(sws, fr->data, fr->linesize, 0, h, dst, dst_ls);
                 sws_freeContext(sws);
+                int cx = (int)(w * crop_x), cw = w - 2 * cx;
+                if (cx > 0 && cw > 0) {  // (the middle columns only)
+                    for (int y = 0; y < h; y++) memmove(&rgba[(size_t)y * cw * 4], &rgba[((size_t)y * w + cx) * 4], (size_t)cw * 4);
+                    w = cw;
+                }
 #ifdef __APPLE__
                 MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
                                                                                               width:w height:h mipmapped:NO];
@@ -1265,7 +1275,7 @@ static void draw_folder_example(float w) {
 static void text_fx(ImDrawList *dl, ImFont *font, float size, ImVec2 p, ImU32 top, ImU32 bottom, const char *t,
                     float shadow) {
     if (shadow > 0)
-        for (float d : {shadow, shadow * 0.5f}) dl->AddText(font, size, ImVec2(p.x + d, p.y + d), IM_COL32(4, 8, 30, 110), t);
+        for (float d : {shadow, shadow * 0.5f}) dl->AddText(font, size, ImVec2(p.x + d, p.y + d), IM_COL32(16, 6, 34, 150), t);
     int v0 = dl->VtxBuffer.Size;
     dl->AddText(font, size, p, top, t);
     if (top == bottom) return;
@@ -1287,8 +1297,8 @@ static void sparkle(ImDrawList *dl, ImVec2 c, float r, float k, float spin) {
         float a = spin + i * 3.14159265f / 4, rr = (i & 1 ? r * 0.22f : r) * k;
         pts[i] = ImVec2(c.x + cosf(a) * rr, c.y + sinf(a) * rr);
     }
-    dl->AddCircleFilled(c, r * 0.55f * k, IM_COL32(255, 230, 150, (int)(60 * k)));  // soft glow
-    dl->AddConvexPolyFilled(pts, 8, IM_COL32(255, 248, 215, (int)(235 * k)));
+    dl->AddCircleFilled(c, r * 0.55f * k, IM_COL32(170, 255, 150, (int)(60 * k)));  // soft glow
+    dl->AddConvexPolyFilled(pts, 8, IM_COL32(236, 255, 226, (int)(235 * k)));
 }
 
 // split .. split_end: that part of the label in its own colour (RANDOMIZER's choice: New Seed in vanilla cream)
@@ -1305,7 +1315,7 @@ static void menu_band(ImDrawList *dl, ImVec2 at, ImVec2 sz) {
         float half = sz.y * 0.62f;
         y1 = c - half, y2 = c + half, y0 = y1 - f, y3 = y2 + f;
     }
-    ImU32 c = IM_COL32(6, 10, 34, 150), g = IM_COL32(255, 190, 80, 34), n = IM_COL32(6, 10, 34, 0), ng = IM_COL32(255, 190, 80, 0);
+    ImU32 c = IM_COL32(18, 8, 38, 160), g = IM_COL32(120, 255, 110, 30), n = IM_COL32(18, 8, 38, 0), ng = IM_COL32(120, 255, 110, 0);
     for (int pass = 0; pass < 2; pass++) {  // dark band, then the glow over it
         ImU32 a = pass ? g : c, z = pass ? ng : n;
         dl->AddRectFilledMultiColor(ImVec2(x0, y1), ImVec2(x1, y2), a, a, a, a);
@@ -1332,10 +1342,10 @@ static bool menu_item(const char *label, bool enabled, bool *hovered = NULL, con
     bool hot = ImGui::IsItemFocused() || ImGui::IsItemHovered();
     ImGui::PopID();
     if (hovered) *hovered = hot;
-    ImU32 col = !enabled ? IM_COL32(170, 175, 200, 140) : hot ? IM_COL32(255, 214, 64, 255) : IM_COL32(250, 250, 255, 255);
+    ImU32 col = !enabled ? IM_COL32(170, 165, 200, 140) : hot ? IM_COL32(214, 255, 184, 255) : IM_COL32(246, 242, 255, 255);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     if (hot && enabled) menu_band(dl, at, sz);
-    ImU32 col_b = hot && enabled ? IM_COL32(255, 160, 50, 255) : col;
+    ImU32 col_b = hot && enabled ? IM_COL32(76, 201, 78, 255) : col;
     if (split && enabled) {
         std::string head(label, split - label);
         text_fx(dl, ImGui::GetFont(), ImGui::GetFontSize(), at, col, col_b, head.c_str(), sz.y * 0.05f);
@@ -1433,7 +1443,7 @@ static bool phone_pick_row(const char *title, const char *pick, int choice, int 
     chevron(ra, rb, 1, held && under > 0);
     // (as menu_item draws SETTINGS: white, or gold to orange on its band when selected)
     bool hot = on && (*hov || play_down);
-    ImU32 top = !on ? IM_COL32(170, 175, 200, 140) : hot ? IM_COL32(255, 214, 64, 255) : IM_COL32(250, 250, 255, 255);
+    ImU32 top = !on ? IM_COL32(170, 165, 200, 140) : hot ? IM_COL32(214, 255, 184, 255) : IM_COL32(246, 242, 255, 255);
     ImU32 bottom = hot ? IM_COL32(255, 160, 50, 255) : top;
     text_fx(dl, f, h, ImVec2(pa.x, at.y), top, bottom, title, on ? h * 0.05f : 0);
     ImU32 nc = choice ? IM_COL32(250, 250, 255, 255) : IM_COL32(246, 232, 176, 255);  // ("New Seed" in vanilla cream)
@@ -2496,17 +2506,17 @@ extern "C" void launcher_run(const char *root) {
             } else if (update_only) {
                 bg->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(40, 40, 40, 255));
             } else {
-                bg->AddRectFilledMultiColor(ImVec2(0, 0), ds, IM_COL32(18, 34, 40, 255), IM_COL32(40, 70, 64, 255),
-                                            IM_COL32(12, 20, 24, 255), IM_COL32(8, 12, 16, 255));
+                bg->AddRectFilledMultiColor(ImVec2(0, 0), ds, IM_COL32(28, 16, 52, 255), IM_COL32(44, 26, 78, 255),
+                                            IM_COL32(14, 8, 28, 255), IM_COL32(8, 5, 16, 255));
             }
             if (!update_only) {  // a shadow banner fading in from the left behind the menu, and one from the right behind the version
                 const float stops[][2] = {{0.0f, 225}, {0.3f, 215}, {0.44f, 165}, {0.55f, 95}, {0.64f, 35}, {0.74f, 0}};
                 for (int i = 0; i + 1 < (int)(sizeof stops / sizeof stops[0]); i++) {
-                    ImU32 a = IM_COL32(6, 10, 34, (int)stops[i][1]), b = IM_COL32(6, 10, 34, (int)stops[i + 1][1]);
+                    ImU32 a = IM_COL32(16, 6, 32, (int)stops[i][1]), b = IM_COL32(16, 6, 32, (int)stops[i + 1][1]);
                     bg->AddRectFilledMultiColor(ImVec2(ds.x * stops[i][0], 0), ImVec2(ds.x * stops[i + 1][0], ds.y), a, b, b, a);
                 }
                 float y0 = ds.y - 190 * s, y1 = ds.y - 135 * s, y2 = ds.y - 40 * s, y3 = ds.y, x0r = ds.x * 0.5f;
-                ImU32 c0 = IM_COL32(6, 10, 34, 0), c1 = IM_COL32(6, 10, 34, 235);
+                ImU32 c0 = IM_COL32(16, 6, 32, 0), c1 = IM_COL32(16, 6, 32, 235);
                 bg->AddRectFilledMultiColor(ImVec2(x0r, y0), ImVec2(ds.x, y1), c0, c0, c1, c0);  // (feathered top)
                 bg->AddRectFilledMultiColor(ImVec2(x0r, y1), ImVec2(ds.x, y2), c0, c1, c1, c0);
                 bg->AddRectFilledMultiColor(ImVec2(x0r, y2), ImVec2(ds.x, y3), c0, c1, c0, c0);  // (feathered bottom)
@@ -2526,11 +2536,11 @@ extern "C" void launcher_run(const char *root) {
             float x0 = fmaxf(90 * s, safe_l + 30 * s);
             ImGui::SetCursorPos(ImVec2(x0, 120 * s));
             ImGui::PushFont(g_font_title);
-            if (page == MAIN) {  // gold to orange, shadowed (not behind the Settings / System windows)
+            if (page == MAIN) {  // ghost green, pale to Luigi green, shadowed (not behind the Settings / System windows)
                 const char *t = "LM2 Recompiled";
                 ImVec2 p = ImGui::GetCursorScreenPos();
-                text_fx(ImGui::GetWindowDrawList(), ImGui::GetFont(), ImGui::GetFontSize(), p, IM_COL32(255, 232, 120, 255),
-                        IM_COL32(255, 138, 48, 255), t, 3 * s);
+                text_fx(ImGui::GetWindowDrawList(), ImGui::GetFont(), ImGui::GetFontSize(), p, IM_COL32(214, 255, 184, 255),
+                        IM_COL32(76, 201, 78, 255), t, 3 * s);
                 ImGui::Dummy(ImGui::CalcTextSize(t));
             }
             ImGui::PopFont();
@@ -2705,7 +2715,7 @@ extern "C" void launcher_run(const char *root) {
                 plastic_widgets(true);
                 ImGui::PushFont(g_font_small);
                 ImGui::PushFont(g_font_menu);
-                ImGui::TextColored(plastic_col(plastic_theme().title), "%s", ios_page ? L("Recomp for iOS") : L("System"));
+                ImGui::TextColored(plastic_col(plastic_theme().title), "%s", ios_page ? L("Recomp for iOS") : L("Game Files"));
                 ImGui::PopFont();
                 bool back = false;
                 if (!busy) {  // close: the round X in the corner, as Settings (B / Esc too)
@@ -2917,7 +2927,11 @@ extern "C" void launcher_run(const char *root) {
                     const char *v = game_release_label((g_root + "/exefs").c_str(), label, sizeof label);
                     version_label = v ? v : "?";
                 }
-                ImGui::TextColored(ImVec4(0.66f, 0.76f, 0.98f, 1), L("Nintendo Switch  \xc2\xb7  v%s"), version_label.c_str());
+                // (a version number: "v1.0.0"; a name - LM2 HD's table has no release number - as it is)
+                bool num = version_label[0] >= '0' && version_label[0] <= '9';
+                ImGui::TextColored(ImVec4(0.66f, 0.76f, 0.98f, 1),
+                                   num ? L("Nintendo Switch  \xc2\xb7  v%s") : L("Nintendo Switch  \xc2\xb7  %s"),
+                                   version_label.c_str());
             } else {
                 ImGui::TextColored(ImVec4(1, 0.72f, 0.4f, 1), "!  %s", busy ? L("Setting up the game files...") : shown(status).c_str());
                 ImGui::SetCursorPosX(x0);

@@ -113,8 +113,11 @@ void write(const fs::path &p, const std::string &data) {
     need(bool(f), "Cannot write a build cache record.");
     replace(tmp, p);
 }
-// The generated modules (runtime/gamebuild.c): DKCR's main, sdk and subsdk0 (its video player)
-bool valid_module(const char *m) { return !strcmp(m, "main") || !strcmp(m, "sdk") || !strcmp(m, "subsdk0"); }
+// The generated modules (runtime/gamebuild.c): LM2 HD's main, sdk, subsdk0 (the shader compiler) and subsdk1 (its video
+// player)
+bool valid_module(const char *m) {
+    return !strcmp(m, "main") || !strcmp(m, "sdk") || !strcmp(m, "subsdk0") || !strcmp(m, "subsdk1");
+}
 bool valid_stem(const std::string &s) {
     return !s.empty() && s.size() < 64 &&
            s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
@@ -260,7 +263,8 @@ extern "C" bool build_cache_prepare_generation(BuildCache *c, const char *spec, 
         std::string identity = "LASGENKEY1\n" + key.finish() + "\n";
         auto record = c->root / "generation-identity";
         if (!fs::exists(record) || read(record, 128) != identity) {
-            for (const char *name : {"main.generation", "sdk.generation", "subsdk0.generation", "main", "sdk", "subsdk0"})
+            for (const char *name : {"main.generation", "sdk.generation", "subsdk0.generation", "subsdk1.generation", "main",
+                                     "sdk", "subsdk0", "subsdk1"})
                 fs::remove_all(c->root / name);
             write(record, identity);
         }

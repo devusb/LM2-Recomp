@@ -675,15 +675,17 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     char work[1100], tmp[1100];
     snprintf(work, sizeof work, "%s" SEP ".gamebuild", game_dir);
     snprintf(tmp, sizeof tmp, "%s" SEP "%s.tmp", work, lib_name);
-    char input_paths[7][1100], spec[4096];
+    char input_paths[9][1100], spec[4096];
     snprintf(input_paths[0], sizeof input_paths[0], "%s" SEP "exefs" SEP "main", game_dir);
     snprintf(input_paths[1], sizeof input_paths[1], "%s" SEP "exefs" SEP "sdk", game_dir);
-    const char *headers[] = {"cpu.h", "simd.h", "simd_fp.h", "gamelib.h"};
-    for (int i = 0; i < 4; ++i) snprintf(input_paths[i+2], sizeof input_paths[i+2], "%s" SEP "%s", t.inc, headers[i]);
-    snprintf(input_paths[6], sizeof input_paths[6], "%s" SEP "exefs" SEP "subsdk0", game_dir);
+    // (LM2 HD is a 32-bit game: its generated C includes a32.h)
+    const char *headers[] = {"cpu.h", "simd.h", "simd_fp.h", "gamelib.h", "a32.h"};
+    for (int i = 0; i < 5; ++i) snprintf(input_paths[i+2], sizeof input_paths[i+2], "%s" SEP "%s", t.inc, headers[i]);
+    snprintf(input_paths[7], sizeof input_paths[7], "%s" SEP "exefs" SEP "subsdk0", game_dir);
+    snprintf(input_paths[8], sizeof input_paths[8], "%s" SEP "exefs" SEP "subsdk1", game_dir);
     // Generator changes should rebuild only chunks whose C changed, as in the existing incremental builder.
     // Compiler/header/flag changes invalidate every object; entry always rebuilds because it embeds the library id.
-    const char *inputs[] = {input_paths[2], input_paths[3], input_paths[4], input_paths[5], t.cc};
+    const char *inputs[] = {input_paths[2], input_paths[3], input_paths[4], input_paths[5], input_paths[6], t.cc};
     // The compiler's contents identify it, so relocating the app does not discard reusable objects.
     snprintf(spec, sizeof spec, "LASBUILD3\n%s\n%s\n%s\nzig=%d pointer=%d%s%s\n", GAMELIB_BASE_ID,
              ios ? GAMELIB_IOS_CFLAGS : GAMELIB_CFLAGS, ios ? "ios" : GAMELIB_SHARED, t.zig, (int)sizeof(void *),
@@ -691,7 +693,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
              ios ? "aarch64-ios" : t.zig ? ZIG_TARGET : "");                  // it are rebuilt once)
     if (o->progress) o->progress(0, LN("Checking completed build files..."));
     bool resuming = build_cache_resumable(game_dir);  // (a cancelled or interrupted build; read before open marks this one)
-    BuildCache *cache = build_cache_open(game_dir, spec, inputs, 5, why, why_size);
+    BuildCache *cache = build_cache_open(game_dir, spec, inputs, 6, why, why_size);
     if (!cache) return false;
     // an update keeps the last good build's objects (open drops them when compiler, headers or flags changed)
     bool update = false;
@@ -701,8 +703,8 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         snprintf(rp, sizeof rp, "%s" SEP "gamelib_entry.receipt", work);
         update = stat(rp, &st) == 0;
     }
-    const char *gen_inputs[6] = {input_paths[0], input_paths[1], input_paths[6], t.gen, t.hle};
-    int ngen = 5;
+    const char *gen_inputs[7] = {input_paths[0], input_paths[1], input_paths[7], input_paths[8], t.gen, t.hle};
+    int ngen = 6;
     if (t.gen_script[0]) gen_inputs[ngen++] = t.gen_script;
     if (!build_cache_prepare_generation(cache, lib_id, gen_inputs, ngen, why, why_size)) {
         build_cache_failed(cache);
@@ -749,11 +751,13 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     LOG("[gamebuild] generator %s%s%s, compiler %s%s, %d jobs\n", t.gen, t.gen_script[0] ? " " : "", t.gen_script,
         t.cc, t.zig ? " cc" : "", o->jobs);
 
-    // 1. the generator, every module at once (DKCR: main, sdk and subsdk0, its video player); their finished files
-    // are compiled while it goes on
-    enum { NGEN = 3 };
-    Gen gens[NGEN] = {{.name = "main"}, {.name = "sdk"}, {.name = "subsdk0"}};
-    static const char *const base[NGEN] = {"0x7000000000", "0x7008000000", "0x7007000000"};  // (rt.h, the Makefile's gen)
+    // 1. the generator, every module at once (LM2 HD: main, sdk, subsdk0 - NVIDIA's shader compiler - and subsdk1,
+    // its video player); their finished files are compiled while it goes on. The game is 32-bit: each module at its
+    // place in the 4 GB guest window (rt.h GUEST32, the Makefile's gen); no host replacements are bound at generation
+    // yet, so no --hle (as the Makefile's gen)
+    enum { NGEN = 4 };
+    Gen gens[NGEN] = {{.name = "main"}, {.name = "sdk"}, {.name = "subsdk0"}, {.name = "subsdk1"}};
+    static const char *const base[NGEN] = {"0x200000", "0x6000000", "0x4000000", "0x5000000"};
     bool ok = true;
     for (int i = 0; i < NGEN && ok; i++) {
         Gen *g = &gens[i];
@@ -774,7 +778,6 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         add(&a, nso);
         add(&a, base[i]);
         add(&a, g->out);
-        if (i == 1) { add(&a, "--hle"); add(&a, t.hle); }
 #ifdef LARECOMP_DYN_BASE
         add(&a, "--dyn-base");  // (rt.h: the window moves; the library follows it)
 #endif
