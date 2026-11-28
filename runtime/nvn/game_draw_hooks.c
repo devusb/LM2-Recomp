@@ -29,6 +29,14 @@ void widescreen_backdrop_seen(uint64_t hash) { (void)hash; }
 void widescreen_scene_ubo(const float *u, uint64_t size) { (void)u, (void)size; }
 bool widescreen_ui_pane_partial(const float *u, uint64_t size) { (void)u, (void)size; return false; }
 float widescreen_effect_stretch(uint64_t fs_hash) { (void)fs_hash; return 1.0f; }
+// (Metal's present: no reshape, the whole image)
+bool widescreen_allowed(void) { return false; }
+void widescreen_frame_end(uint64_t frame) { (void)frame; }
+void widescreen_set_factor(float f) { (void)f; }
+void widescreen_present_crop(uint64_t frame, double shape, float *crop, double *vx, double *vy, double *vw, double *vh) {
+    (void)frame, (void)shape, (void)vx, (void)vy, (void)vw, (void)vh;
+    crop[0] = 0, crop[1] = 0, crop[2] = 1, crop[3] = 1;
+}
 
 // gold pots and the pets' cursor: none
 bool pot_level_active(void) { return false; }
@@ -37,3 +45,11 @@ bool pot_tint(const float *m, float tint[8], uint64_t mesh) { (void)m, (void)tin
 bool pot_instance_gold(const float *m) { (void)m; return false; }
 void pot_gold_tint(float tint[8]) { (void)tint; }
 bool pets_hide_item_cursor(void) { return false; }
+void pot_item_draw(float *m) { (void)m; }
+void pot_probe(const float *m, bool tintable, uint64_t mesh, uint32_t inst) { (void)m, (void)tintable, (void)mesh, (void)inst; }
+
+// bottle tints, the hint sheet's icon, the warp and save editor menus (Metal's calls): none
+void escape_bottle_tint(int kind, const float *ui, uint32_t ui_size, float tint[8]) { (void)kind, (void)ui, (void)ui_size, (void)tint; }
+bool hint_sheet_icon_draw(const float *ui, uint32_t ui_size) { (void)ui, (void)ui_size; return false; }
+void warp_frame(uint64_t frame) { (void)frame; }
+void save_editor_frame(uint64_t frame) { (void)frame; }

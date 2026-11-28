@@ -19,6 +19,7 @@
 #include "interp.h"
 #include "shader_prep.h"
 #include "recolour.h"
+#include "texpatch.h"
 #include "slowframe.h"
 #include "weather.h"
 #include "output_scale.h"

@@ -25,7 +25,6 @@
 #include "nvn.h"
 #include "rqueue.h"
 #include "../game_addresses.h"
-#include "../rando.h"
 #include "renderer.h"
 #include "pace.h"
 #include "texpatch.h"
@@ -2513,20 +2512,10 @@ void backend_quit(void) {
 }
 
 #if TARGET_OS_IPHONE
-// A Home Screen quick action while the game runs: its seed boots in place, as the Randomizer tab's Play (the seed
-// being played: nothing); one deleted since: the start screen
+// A Home Screen quick action while the game runs: ignored
 static void quick_action_in_game(void) {
     char seed[128];
-    if (!plat_touch_play_request(seed, sizeof seed)) return;
-    if (!strcmp(seed, g_settings.rando_seed)) return;
-    if (seed[0] && !rando_seed_there(seed)) {
-        LOG("[metal] quick action: seed %s is gone\n", seed);
-        rt_request_reboot(RT_REBOOT_TITLE);
-        return;
-    }
-    LOG("[metal] quick action: playing %s\n", seed[0] ? seed : "vanilla");
-    rando_select(seed);
-    rt_request_reboot(RT_REBOOT_GAME);
+    (void)plat_touch_play_request(seed, sizeof seed);
 }
 #endif
 

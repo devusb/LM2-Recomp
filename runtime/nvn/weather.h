@@ -29,6 +29,20 @@ static inline bool weather_frame(WeatherFrame *f, uint64_t frame, const float pr
 static inline void weather_cycle_scene(void) {}
 static inline bool weather_snow_cover(SnowFrame *s, const float vp[16]) { (void)s, (void)vp; return false; }
 static inline bool weather_snow_on(void) { return false; }
+
+enum { WEATHER_OFF, WEATHER_RAIN, WEATHER_SNOW, WEATHER_STORM, WEATHER_BLIZZARD, WEATHER_RANDOM };
+typedef struct { float x, y, z, t; float ang, side, len, wid; } SnowPrint;
+static inline int weather_snow_prints(SnowPrint *out, int max) { (void)out, (void)max; return 0; }
+enum { SNOW_PUFFS = 160 };
+typedef struct { float p[4]; float v[4]; float g[4]; } SnowPuff;
+static inline int weather_snow_puffs(SnowPuff out[SNOW_PUFFS]) { (void)out; return 0; }
+static inline float weather_snow_now(void) { return 0; }
+enum { STRIKE_PTS = 40 };
+typedef struct {
+    float at[4], tm[4];
+    float pts[STRIKE_PTS][4];
+} StrikeFrame;
+static inline bool weather_strike(StrikeFrame *s) { (void)s; return false; }
 static inline int weather_snow_tree(const float pos[3]) { (void)pos; return 0; }
 static inline bool weather_snow_animated(uint64_t key, const void *vtx, uint64_t size, uint64_t frame) {
     (void)key, (void)vtx, (void)size, (void)frame;
