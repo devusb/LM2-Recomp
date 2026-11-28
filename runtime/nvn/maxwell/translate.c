@@ -1095,6 +1095,7 @@ static void emit_tld4(Ctx *c, uint64_t w) {
         if (array) snprintf(layer, sizeof layer, ", min(uint(r%d), t%d.get_array_size() - 1u)", a, slot);
         char o[120] = "";
         if (offmode == 1 && !cube) snprintf(o, sizeof o, ", int2(%s)", off);
+        else if (!cube && !dc) snprintf(o, sizeof o, ", int2(0)");  // (the channel follows the offset)
         if (dc) snprintf(call, sizeof call, "t%d.gather_compare(s%d, %s%s, %s%s)", slot, slot, cexpr, layer, dref, o);
         else snprintf(call, sizeof call, "t%d.gather(s%d, %s%s%s, component::%c)", slot, slot, cexpr, layer, o, "xyzw"[comp]);
     }
