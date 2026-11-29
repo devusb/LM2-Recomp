@@ -1,5 +1,5 @@
 #!/bin/bash
-# make ipa: build/ios/LAS Recomp.app and build/dist/LAS Recomp-<version>-iOS.ipa from build/ios/lm2recomp and
+# make ipa: build/ios/LM2 Recomp.app and build/dist/LM2Recompiled-<version>.ipa from build/ios/lm2recomp and
 # build/ios/lm2game.dylib. The app is laid out as on macOS: the executable holds no game code; the game code library
 # (built from your own game files) is the embedded Frameworks/LASGame.framework, signed with the app - iOS runs only
 # code signed inside the bundle, so the .ipa holds the game's code: for your own devices, never shared.
@@ -8,7 +8,7 @@
 #
 #   TEAM_ID=<id>          the Apple Developer team (the entitlement in runtime/platform/ios.entitlements: any team)
 #   PROFILE=<.mobileprovision>  a development profile for BUNDLE_ID with those capabilities and this device
-#   BUNDLE_ID=...         default com.peiikai.lasrecomp.ios
+#   BUNDLE_ID=...         default com.lm2recomp.ios
 #   SIGN="Apple Development: ..."  the identity (default: the profile's certificate that is in the keychain)
 #   DEVICE=<devicectl id>  install and launch on that device
 #   SKELETON=1            no game library and no signing: the app without Frameworks/LASGame.framework, which the
@@ -24,8 +24,8 @@ cd "$(dirname "$0")/.."
 EXE=${1:-build/ios/lm2recomp}
 LIB=${2:-$(dirname "$EXE")/lm2game.dylib}
 SKELETON=${SKELETON:-}
-APP=${APP:-build/ios/LAS Recomp.app}
-BUNDLE_ID=${BUNDLE_ID:-com.peiikai.lasrecomp.ios}
+APP=${APP:-build/ios/LM2 Recomp.app}
+BUNDLE_ID=${BUNDLE_ID:-com.lm2recomp.ios}
 IOS_MIN=${IOS_MIN:?the Makefile sets IOS_MIN - run as make ipa / ios-skeleton}
 if [ -n "${IOS_SIM:-}" ]; then
     [ -n "$SKELETON" ] || { echo "IOS_SIM=1 needs SKELETON=1 (no game code in the simulator)"; exit 1; }
@@ -122,11 +122,11 @@ cat > "$APP/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>LAS Recomp</string>
+	<key>CFBundleDisplayName</key><string>Luigi's Mansion 2 HD</string>
 	<key>CFBundleExecutable</key><string>lm2recomp</string>
 	<key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>LAS Recomp</string>
+	<key>CFBundleName</key><string>Luigi's Mansion 2 HD</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$SHORT</string>
 	<key>CFBundleVersion</key><string>1</string>
@@ -160,7 +160,7 @@ cat > "$APP/Info.plist" <<EOF
 		<key>UIApplicationShortcutItemTitle</key><string>Play Vanilla</string>
 		<key>UIApplicationShortcutItemIconSymbolName</key><string>play.fill</string>
 	</dict></array>
-	<key>NSLocalNetworkUsageDescription</key><string>LiveSplit: LAS Recomp connects to LiveSplit's Server on your computer to drive the timer.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>LiveSplit: LM2 Recomp connects to LiveSplit's Server on your computer to drive the timer.</string>
 EOF
 cat >> "$APP/Info.plist" <<'EOF'
 </dict>
@@ -275,7 +275,7 @@ fi
 
 mkdir -p build/dist && rm -rf build/ios/Payload && mkdir build/ios/Payload
 cp -R "$APP" build/ios/Payload/
-IPA="build/dist/LAS Recomp-$VERSION-iOS.ipa"
+IPA="build/dist/LM2Recompiled-$VERSION.ipa"
 rm -f "$IPA"
 (cd build/ios && zip -qr "../../$IPA" Payload)
 rm -rf build/ios/Payload
