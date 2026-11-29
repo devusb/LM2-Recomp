@@ -8,16 +8,8 @@
 // to the game with the keyboard's and the controller's (input.c fill_state), and the controls are drawn over the game
 // by the overlay menu's ImGui frame (runtime/ui/menu.mm). Layout in units of the screen height, for landscape.
 //
-// Only what the game uses right now is on screen (Link's Awakening: A confirm / lift, B sword, X / Y items, R shield,
-// L Pegasus Boots, Minus map, Plus items; ZL / ZR unused):
-//   play        the stick, A, Plus / Minus, and B / R / L once Link has the sword / shield / boots, X / Y while an item
-//               is on them (their icons: the live save's items word and X / Y slots)
-//   title       (not in play: the opening, the title, the file select) a tap anywhere: skips the opening, presses L + R
-//               on the title, on the file select puts the cursor on the file tapped (file_select_jump) and confirms,
-//               then confirms its "load this file?"; the stick, A and B are there too
-//   items page  (Plus) the stick, A, B "back", X / Y "equip", L / R, Plus / Minus; a tap on an item moves the game's
-//               cursor straight there (one d-pad press, its move sent to that cell: inventory_items_jump)
-//   map pages   (Minus, a dungeon's map) the stick, A, B "back", L / R, Plus / Minus
+// With the game running every control is on screen: the stick, A, B, X, Y, L, R, ZL, ZR, Plus, Minus and the menu's
+// button.
 // Layout editor (Controls tab, "Edit touch layout"): over the game, drag a control to move it, tap it to select it; the
 // bar sets the selected one's size, hides / shows it (hidden ones are drawn faint while editing), puts every control
 // back, cancels or saves. Each control: settings touch_ctl_<name> = x, y (share of the screen), size, hidden.
@@ -40,15 +32,13 @@ bool input_gamepad_connected(void);  // runtime/hle/input.c
 void input_script_state(uint64_t *buttons, int32_t *lx, int32_t *ly);
 bool menu_input_captured(void);      // runtime/ui/menu.mm
 void menu_toggle(void);
-int game_in_play(void);              // runtime/hle/warp.c
+extern int g_start_screen;           // runtime/hle/game_state.c
 static int inventory_items_cursor(void) { return -1; }  // (LAS's overlays, removed with its features: none shown)
 static void inventory_items_jump(int cell) { (void)cell; }
-static bool tracker_map_page_shown(void) { return false; }
-static bool chaos_dgnmap_shown(void) { return false; }
-static bool pause_menu_shown(void) { return false; }
 static int texpatch_title_screen(void) { return 0; }  // (LAS knew its title screen by a texture: DKCR, not yet)
 }
 static ImTextureID ui_game_icon(const char *name) { (void)name; return (ImTextureID)0; }  // (LAS's item icons: none)
+static bool in_game(void) { return !g_start_screen; }
 
 enum { BTN_A = 0, BTN_B, BTN_X, BTN_Y, BTN_L = 6, BTN_R, BTN_ZL, BTN_ZR, BTN_PLUS, BTN_MINUS,
        BTN_LEFT, BTN_UP, BTN_RIGHT, BTN_DOWN };  // (input.c's bits)
@@ -57,17 +47,17 @@ enum { C_STICK = 0, C_A, C_B, C_X, C_Y, C_L, C_R, C_ZL, C_ZR, C_PLUS, C_MINUS, C
 static_assert(C_COUNT == TOUCH_NCTL, "settings.h TOUCH_NCTL");
 // (the ini names: settings.c's touch_control_name, this order)
 
-// what the game shows: the controls each screen can have (play's are narrowed further by what Link has: wanted)
+// what the game shows: the controls each screen can have
 enum { X_PLAY = 0, X_TITLE, X_ITEMS, X_MAP, X_COUNT };
 #define M(c) (1u << (c))
 static const uint32_t kShown[X_COUNT] = {
-    M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU) | M(C_EDIT),
+    M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_ZL) | M(C_ZR) | M(C_PLUS) | M(C_MINUS) |
+        M(C_MENU) | M(C_EDIT),
     M(C_STICK) | M(C_A) | M(C_B) | M(C_MENU),  // (Start only where the player put it: a tap anywhere does its work)
     M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU),
     M(C_STICK) | M(C_A) | M(C_B) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU),
 };
-// (the editor: play's controls; the editor's own button while the setting shows it. ZL / ZR do nothing in the game:
-// never shown, their slots kept for the settings file)
+// (the editor: play's controls; the editor's own button while the setting shows it)
 #define EDITABLE (kShown[X_PLAY] & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT)))
 
 typedef struct {
@@ -119,7 +109,7 @@ static void defaults(float w, float h) {
     g_ctl[C_Y] = {fx - gap, fy, br, BIT(BTN_Y), "Y", false};
     // L and R on the diamond's diagonal, as far out as each other (0.27), each angled to clear its two neighbours
     // evenly: R between X and A (up right), L between Y and B (down left). + straight above R, - out past L along
-    // the bottom. ZL / ZR: never shown (wanted)
+    // the bottom. ZL / ZR at the top corners
     float sr = 0.064f * s, d = 0.27f * s;
     const float ra = -46 * 3.14159265f / 180, la = 137 * 3.14159265f / 180;
     g_ctl[C_R] = {fx + cosf(ra) * d, fy + sinf(ra) * d, sr, BIT(BTN_R), "R", false};
@@ -401,7 +391,7 @@ extern "C" bool touch_preview_event(const SDL_Event *e) {
 }
 
 // ---- the editor
-extern "C" bool touch_edit_available(void) { return g_w > 0 && game_in_play(); }
+extern "C" bool touch_edit_available(void) { return g_w > 0 && in_game(); }
 static void edit_begin(void) {  // (g_lock held)
     for (int i = 0; i < C_COUNT; i++) {
         g_epos[i][0] = g_settings.touch_moved[i] ? g_settings.touch_pos[i][0] : -1;
@@ -545,7 +535,7 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
     }
     if (c == C_EDIT && g_edit_down) {  // (let go on it: the layout editor, over the game)
         g_edit_down = false;
-        if (e->type == SDL_EVENT_FINGER_UP && game_in_play()) { edit_begin(); return true; }
+        if (e->type == SDL_EVENT_FINGER_UP && in_game()) { edit_begin(); return true; }
     }
     recompute();
     return true;
@@ -554,47 +544,12 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
 extern "C" uint64_t touch_buttons(void) { return g_editing ? 0 : g_buttons | g_nav; }
 extern "C" void touch_stick(int32_t *lx, int32_t *ly) { *lx = g_editing ? 0 : g_lx.load(), *ly = g_editing ? 0 : g_ly.load(); }
 
-// ---- what the game shows, what Link has
-static int context(void) {
-    if (!game_in_play()) return X_TITLE;
-    if (inventory_items_cursor() >= 0) return X_ITEMS;
-    // (the Map and System pages, and the turn between pages: the menu's buttons - L / R turn pages, their letters)
-    if (tracker_map_page_shown() || chaos_dgnmap_shown() || pause_menu_shown()) return X_MAP;
-    return X_PLAY;
-}
+// ---- what the game shows
+static int context(void) { return in_game() ? X_PLAY : X_TITLE; }
 
-// the icons: the items word's bits / the X and Y slots' numbers (the game's own UI textures, Game.arc)
-static const char *slot_icon(int slot) {
-    static const char *const names[16] = {
-        "EqSword_01^q", "EqShield_00^q", "ItemBomb_00^w", "ItemBow_00^w", "ItemFookShot_00^w", "ItemBoomerang_00^w",
-        "ItemMagicRod_00^w", "ItemShovel_00^w", "ItemMagicPowder_00^w", "ItemRocsFeather_00^w", "EqPowerBracelet_00^q",
-        "EqPegasusBoots_00^q", "ItemOcarina_03^w", "ItemBottle_00^w", "ItemBottle_00^w", "ItemBottle_00^w"};
-    return slot >= 0 && slot < 16 ? names[slot] : NULL;
-}
+static uint32_t wanted(int ctx) { return kShown[ctx] & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT)); }
 
-static uint32_t g_items_word, g_upgrades;  // (the live save's: the items owned; the upgrades, the Mirror Shield bit 1)
-static int g_slot_x, g_slot_y;  // (0 / 1, the sword's and shield's slots, never sit on X / Y: an empty one reads 0)
-static uint32_t wanted(int ctx) {
-    uint32_t m = kShown[ctx] & (g_settings.touch_edit_button ? ~0u : ~M(C_EDIT));
-    if (ctx == X_PLAY || ctx == X_ITEMS) {  // (the items page too: X / Y show what's just been equipped)
-        g_items_word = LD32(GA(LIVE_SAVE) + 0x5568), g_upgrades = LD8(GA(LIVE_SAVE) + 0x555C);
-        g_slot_y = LD8(GA(LIVE_SAVE) + 0x5562), g_slot_x = LD8(GA(LIVE_SAVE) + 0x5563);
-    }
-    return m;  // (play: every button, whatever Link has - the icons show what he has)
-}
-
-static const char *icon_of(int ctx, int i) {
-    if (ctx == X_PLAY || ctx == X_ITEMS) {
-        // (B, R, L: the sword, the shield - the Mirror Shield once he has it - and the Pegasus Boots; the letter until
-        // Link has the item, or after a Like Like eats the shield)
-        if (i == C_B && ctx == X_PLAY) return g_items_word & 1 ? slot_icon(0) : NULL;
-        if (i == C_R && ctx == X_PLAY) return !(g_items_word & 2) ? NULL : g_upgrades & 2 ? "EqShield_01^q" : slot_icon(1);
-        if (i == C_L && ctx == X_PLAY) return g_items_word >> 11 & 1 ? slot_icon(11) : NULL;
-        if (i == C_X && g_slot_x > 1) return slot_icon(g_slot_x);
-        if (i == C_Y && g_slot_y > 1) return slot_icon(g_slot_y);
-    }
-    return NULL;
-}
+static const char *icon_of(int ctx, int i) { (void)ctx, (void)i; return NULL; }
 
 static const char *hint(int ctx, int i) {
     if (ctx == X_ITEMS) return i == C_X || i == C_Y ? "Equip" : i == C_B ? "Back" : NULL;
