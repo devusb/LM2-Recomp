@@ -94,6 +94,18 @@ if [ ! -f "$SLICE/Python.framework/Python" ]; then
     tar -xf "$S/Python-$PYV-iOS-support.$PYB.tar.gz" -C "$S/py-$TAG"
     mv "$S/py-$TAG/Python.xcframework" "$P/Python.xcframework"
 fi
+# Without the randomizer (third_party/LAS-Randomizer) the embedded CPython runs no seed generator: none of its packages
+if [ ! -f third_party/LAS-Randomizer/requirements.txt ]; then
+    L=$P/licenses
+    rm -rf "$L" && mkdir -p "$L"
+    unpack SDL3-3.4.18.tar.gz sdl-lic && cp "$S/sdl-lic/LICENSE.txt" "$L/SDL3-LICENSE.txt"
+    unpack ffmpeg-9.0.2.tar.xz ffmpeg-lic && cp "$S/ffmpeg-lic/COPYING.LGPLv2.1" "$L/FFmpeg-COPYING.LGPLv2.1.txt"
+    cp "$P/Python.xcframework/lib/python$PYV/LICENSE.txt" "$L/Python-LICENSE.txt"
+    rm -rf "$S"/{sdl,ffmpeg}-lic
+    echo "build/deps-$TAG ready ($SDKNAME $MIN), without the seed generator's packages:"
+    ls -la "$P"/lib/*.a
+    exit 0
+fi
 HOSTPY=${HOSTPY:-$(command -v python$PYV || true)}
 [ -x "$HOSTPY" ] || { echo "a host python$PYV is needed to cross-build the Python packages (brew install python@$PYV)"; exit 1; }
 HOSTPYV=$("$HOSTPY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')

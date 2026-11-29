@@ -8,7 +8,6 @@
 #include "../paths.h"
 #include "../platform.h"
 #include "ios_internal.h"
-#include "../rando.h"
 #include "../settings.h"
 
 // ---- Home Screen quick actions (Info.plist UIApplicationShortcutItems, tools/bundle_ios.sh, plus the seeds)
@@ -66,33 +65,9 @@ __attribute__((constructor)) static void hook_shortcut_launch(void) {
     }
 }
 
-// The dynamic items, rebuilt from rando/ whenever its list may have changed (the start screen opening, the
-// Randomizer tab's list re-read after a seed is made, renamed or deleted, the app going to the background): the
-// seed PLAY would start first, then the newest, then Metal HUD. iOS shows four items in all, static ones first and
-// the first nearest the icon, so a static Metal HUD would sit between Play Vanilla and the seeds.
+// The dynamic item: Metal HUD (after the static Play Vanilla)
 static void shortcuts_apply(void) {
-    NSString *dir = [@(rt_data_root()) stringByAppendingPathComponent:@"rando"];
-    NSMutableArray<NSDictionary *> *seeds = [NSMutableArray array];
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
-        if (!rando_seed_there(name.UTF8String)) continue;
-        NSString *p = [[dir stringByAppendingPathComponent:name] stringByAppendingPathComponent:@"settings.json"];
-        NSDate *t = [NSFileManager.defaultManager attributesOfItemAtPath:p error:nil].fileModificationDate;
-        [seeds addObject:@{@"name": name, @"t": t ?: NSDate.distantPast}];
-    }
-    NSString *cur = @(g_settings.rando_seed);
-    [seeds sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        if ([a[@"name"] isEqualToString:cur] != [b[@"name"] isEqualToString:cur]) return [a[@"name"] isEqualToString:cur] ? NSOrderedAscending : NSOrderedDescending;
-        return [b[@"t"] compare:a[@"t"]];
-    }];
-    NSUInteger room = 3 - MIN((NSUInteger)3, [[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIApplicationShortcutItems"] count]);
     NSMutableArray<UIApplicationShortcutItem *> *items = [NSMutableArray array];
-    for (NSDictionary *s in seeds) {
-        if (items.count == room) break;
-        [items addObject:[[UIApplicationShortcutItem alloc] initWithType:@"play-seed" localizedTitle:s[@"name"]
-                                                       localizedSubtitle:nil
-                                                                    icon:[UIApplicationShortcutIcon iconWithSystemImageName:@"dice"]
-                                                                userInfo:@{@"seed": s[@"name"]}]];
-    }
     [items addObject:[[UIApplicationShortcutItem alloc] initWithType:@"metal-hud" localizedTitle:@"Metal HUD"
                                                    localizedSubtitle:nil
                                                                 icon:[UIApplicationShortcutIcon iconWithSystemImageName:@"gauge.with.dots.needle.67percent"]
@@ -100,7 +75,6 @@ static void shortcuts_apply(void) {
     UIApplication *app = UIApplication.sharedApplication;
     if ([app.shortcutItems isEqualToArray:items]) return;
     app.shortcutItems = items;
-    fprintf(stderr, "[ios] quick actions: %lu of %lu seeds\n", (unsigned long)items.count - 1, (unsigned long)seeds.count);
 }
 void plat_touch_shortcuts_sync(void) {
     static atomic_bool queued;

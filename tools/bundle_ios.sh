@@ -97,7 +97,7 @@ mkdir -p "$APP/LICENSES"
 cp third_party/ryujinx/LICENSE.txt "$APP/LICENSES/audio-renderer-port-LICENSE.txt"
 cp third_party/imgui/LICENSE.txt "$APP/LICENSES/imgui-LICENSE.txt"
 cp third_party/smaa/LICENSE.txt "$APP/LICENSES/SMAA-LICENSE.txt"
-cp third_party/LAS-Randomizer/LICENSE.txt "$APP/LICENSES/LAS-Randomizer-LICENSE.txt"
+[ -f third_party/LAS-Randomizer/LICENSE.txt ] && cp third_party/LAS-Randomizer/LICENSE.txt "$APP/LICENSES/LAS-Randomizer-LICENSE.txt"
 [ -d "$DEPS/licenses" ] || { echo "no $DEPS/licenses (make deps-ios again: it collects the licence texts)"; exit 1; }
 cp "$DEPS"/licenses/* "$APP/LICENSES/"
 
@@ -193,12 +193,15 @@ if [ -f "$PYSLICE/Python.framework/Python" ]; then
     find "$APP/python/lib" -name "__pycache__" -type d -prune -exec rm -rf {} +
     find "$APP/python/lib" -name "*_test*.so" -o -name "xx*.so" | xargs rm -f  # (the test extensions)
     [ -d "$DEPS/python/site-packages" ] && cp -R "$DEPS/python/site-packages" "$APP/python/site-packages"
+    mkdir -p "$APP/python/site-packages"
     cp runtime/platform/ios_pyproc.py "$APP/python/site-packages/"  # (what runs the scripts: ios_python.m)
     # the generator's sources: tools/rando as it is (less the desktop helper's venv / spec and caches), the randomizer's
     # core and resources
     mkdir -p "$APP/rando-gen"
-    rsync -a --exclude '__pycache__' --exclude 'venv' --exclude '*.spec' --exclude '.*' tools/rando/ "$APP/rando-gen/"
-    rsync -a --exclude '__pycache__' third_party/LAS-Randomizer/RandomizerCore third_party/LAS-Randomizer/Resources "$APP/rando-gen/"
+    if [ -d tools/rando ]; then
+        rsync -a --exclude '__pycache__' --exclude 'venv' --exclude '*.spec' --exclude '.*' tools/rando/ "$APP/rando-gen/"
+        rsync -a --exclude '__pycache__' third_party/LAS-Randomizer/RandomizerCore third_party/LAS-Randomizer/Resources "$APP/rando-gen/"
+    fi
     # every .so / .dylib under python/ -> a framework (tools/ios_frameworks.py)
     n=$(python3 tools/ios_frameworks.py "$APP" "$BUNDLE_ID" "$IOS_MIN" --platform $PLATFORM_KEY)
     echo "python: $n extension frameworks, $(du -sh "$APP/python" | cut -f1) stdlib + packages, $(du -sh "$APP/rando-gen" | cut -f1) generator"
@@ -265,7 +268,9 @@ EOF
     codesign -d --entitlements :- "$APP" 2>/dev/null | grep -E "kernel\.|application-identifier" | sed 's/^/  /'
     codesign --verify --deep --strict "$APP" && echo "  verified"
 else
-    echo "note: unsigned (TEAM_ID / PROFILE not set): sign before installing"
+    # for a sideloading tool, as SKELETON's: the executable's ad-hoc signature carries the entitlements to ask for
+    codesign --force --sign - --entitlements runtime/platform/ios.entitlements --timestamp=none "$APP/lm2recomp"
+    echo "note: not signed for a team (TEAM_ID / PROFILE not set): for a sideloading tool, which signs it"
 fi
 
 mkdir -p build/dist && rm -rf build/ios/Payload && mkdir build/ios/Payload
