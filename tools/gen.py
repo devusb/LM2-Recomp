@@ -711,6 +711,8 @@ def main():
 
     t0 = time.time()
     m = Module(args.name, args.nso, args.base, args.simd)
+    if m.is32:  # (32-bit code keeps the game's own addresses; only M32's base follows the window: a32.h)
+        lifter.DYN_BASE = False
     global HOOKS, PATCHES
     lasgame = False
     if args.name == 'main':

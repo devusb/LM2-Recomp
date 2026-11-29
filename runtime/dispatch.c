@@ -226,7 +226,7 @@ void dispatch_init(void) {  // (after gamelib_load)
     const GuestFn *fns[NTABLES] = {g->main_fns, g->sdk_fns, g->subsdk0_fns};
     const uint64_t cnt[NTABLES] = {*g->main_count, *g->sdk_count, *g->subsdk0_count};
 #endif
-#ifdef LARECOMP_DYN_BASE
+#if defined(LARECOMP_DYN_BASE) && !GUEST32
     // The library lists the game's own addresses (gen.py --dyn-base): moved to where the window is (rt.h).
     static uint64_t *moved[NTABLES];
     for (int t = 0; t < NTABLES; t++) {

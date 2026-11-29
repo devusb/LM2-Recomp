@@ -13,7 +13,12 @@
 
 // Guest addresses are 32 bits: the game's 4 GB address space is one host window starting at GUEST32_BASE.
 #ifndef GUEST32_BASE
+#ifdef LARECOMP_DYN_BASE  // (the window the runtime picked: gen.py's lasgame_gb)
+extern uint64_t lasgame_gb;
+#define GUEST32_BASE lasgame_gb
+#else
 #define GUEST32_BASE 0x7000000000ull
+#endif
 #endif
 #define M32(a) (GUEST32_BASE + (uint64_t)(uint32_t)(a))
 

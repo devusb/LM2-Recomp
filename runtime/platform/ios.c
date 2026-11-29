@@ -166,7 +166,8 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
 // own address arithmetic sees the alignment the Switch's regions have. The map is read with vm_region_recurse_64
 // rather than asked for with VM_FLAGS_ANYWHERE: that may answer above 2^39, and never the best-fitting gap.
 uint64_t plat_place_guest(uint64_t size) {
-    const uint64_t align = 1ull << 30, limit = 1ull << 39;
+    // (a 32-bit game's window is 4 GB aligned: a guest address is the low half of its host address, rt.h)
+    const uint64_t align = GUEST32 ? 1ull << 32 : 1ull << 30, limit = 1ull << 39;
     task_vm_info_data_t vi;
     mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
     bool have = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &cnt) == KERN_SUCCESS;
